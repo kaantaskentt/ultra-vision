@@ -16,10 +16,12 @@ function deck(overrides: Partial<AirMixDeckInput> = {}): AirMixDeckInput {
     beatGridConfidence: 0,
     bpm: 120,
     currentTime: 0,
+    filter: 50,
     loaded: true,
     playing: false,
     sourceKind: 'local',
     tempo: 0,
+    volume: 82,
     ...overrides,
   }
 }
@@ -190,5 +192,29 @@ describe('Air Mix transition planner', () => {
       reason: 'These demo tracks are outside the safe tempo range.',
     })
     expect(safeTempoMatchPercent(120, 126)).toBe(-4.8)
+  })
+
+  it('blocks a fade when either deck would begin or end in silence', () => {
+    expect(planAirMix({
+      crossfader: -100,
+      decks: {
+        a: deck({ playing: true, volume: 0 }),
+        b: deck(),
+      },
+    })).toEqual({
+      ok: false,
+      reason: 'Deck A volume is 0%. Raise it before Assisted Fade.',
+    })
+
+    expect(planAirMix({
+      crossfader: -100,
+      decks: {
+        a: deck({ playing: true }),
+        b: deck({ filter: 100 }),
+      },
+    })).toEqual({
+      ok: false,
+      reason: 'Deck B filter is near closed. Return it toward neutral before Assisted Fade.',
+    })
   })
 })

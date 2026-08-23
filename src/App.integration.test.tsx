@@ -399,9 +399,9 @@ describe('Ultra Vision camera-first DJ flow', () => {
     expect(await enterPerformance()).toBe(2)
 
     expect(container.querySelectorAll('.uv-waveform')).toHaveLength(2)
-    expect(container.querySelectorAll('.uv-performance-target')).toHaveLength(8)
-    expect(container.querySelector('[aria-label="Deck A hand control"]')).toBeTruthy()
-    expect(container.querySelector('[aria-label="Deck B hand control"]')).toBeTruthy()
+    expect(container.querySelectorAll('.uv-performance-target')).toHaveLength(6)
+    expect(container.querySelector('[aria-label="Selected performance deck"]')).toBeTruthy()
+    expect(container.querySelector('[aria-label="Deck A hand controls"]')).toBeTruthy()
     expect(container.querySelectorAll('button[aria-label="Toggle BPM Sync"]')).toHaveLength(1)
     const airMix = container.querySelector<HTMLButtonElement>('button[aria-label="Start Demo Air Mix"]')
     expect(airMix).toBeTruthy()
@@ -507,37 +507,54 @@ describe('Ultra Vision camera-first DJ flow', () => {
     expect(container.textContent).toContain('FILTER')
   })
 
-  it('keeps Deck A and Deck B hand controls independent from each other and transport', async () => {
+  it('selects one deck and toggles its left-volume and right-filter controls independently', async () => {
     await loadDemoSet()
     await enterPerformance()
 
-    const volumeA = container.querySelector<HTMLButtonElement>('[data-air-target="volume-a"]')
-    const filterA = container.querySelector<HTMLButtonElement>('[data-air-target="filter-a"]')
-    const volumeB = container.querySelector<HTMLButtonElement>('[data-air-target="volume-b"]')
-    const filterB = container.querySelector<HTMLButtonElement>('[data-air-target="filter-b"]')
+    const volume = container.querySelector<HTMLButtonElement>('[data-air-target="volume"]')
+    const filter = container.querySelector<HTMLButtonElement>('[data-air-target="filter"]')
+    const deckA = buttonByName(container, 'Deck A') as HTMLButtonElement
+    const deckB = buttonByName(container, 'Deck B') as HTMLButtonElement
     const cueB = container.querySelector<HTMLButtonElement>('button[aria-label^="Cue Deck B"]')
-    if (!volumeA || !filterA || !volumeB || !filterB || !cueB) {
-      throw new Error('Independent performance controls were not rendered.')
+    const swapHands = buttonByName(container, 'Swap hands') as HTMLButtonElement
+    if (!volume || !filter || !deckA || !deckB || !cueB || !swapHands) {
+      throw new Error('Selected-deck performance controls were not rendered.')
     }
 
-    expect(volumeA.getAttribute('aria-pressed')).toBe('true')
-    expect(filterA.getAttribute('aria-pressed')).toBe('false')
-    expect(volumeB.getAttribute('aria-pressed')).toBe('false')
-    expect(filterB.getAttribute('aria-pressed')).toBe('true')
+    expect(deckA.getAttribute('aria-pressed')).toBe('true')
+    expect(deckB.getAttribute('aria-pressed')).toBe('false')
+    expect(volume.getAttribute('aria-pressed')).toBe('true')
+    expect(filter.getAttribute('aria-pressed')).toBe('true')
 
-    await act(async () => click(filterA))
-    expect(volumeA.getAttribute('aria-pressed')).toBe('false')
-    expect(filterA.getAttribute('aria-pressed')).toBe('true')
-    expect(filterB.getAttribute('aria-pressed')).toBe('true')
+    await act(async () => click(volume))
+    expect(volume.getAttribute('aria-pressed')).toBe('false')
+    expect(filter.getAttribute('aria-pressed')).toBe('true')
+    await act(async () => click(volume))
+    expect(volume.getAttribute('aria-pressed')).toBe('true')
 
-    await act(async () => click(volumeB))
-    expect(filterA.getAttribute('aria-pressed')).toBe('true')
-    expect(volumeB.getAttribute('aria-pressed')).toBe('true')
-    expect(filterB.getAttribute('aria-pressed')).toBe('false')
+    await act(async () => click(filter))
+    expect(volume.getAttribute('aria-pressed')).toBe('true')
+    expect(filter.getAttribute('aria-pressed')).toBe('false')
+    await act(async () => click(filter))
+    expect(filter.getAttribute('aria-pressed')).toBe('true')
+
+    await act(async () => click(deckB))
+    expect(deckA.getAttribute('aria-pressed')).toBe('false')
+    expect(deckB.getAttribute('aria-pressed')).toBe('true')
+    expect(container.querySelector('[aria-label="Deck B hand controls"]')).toBeTruthy()
+    expect(volume.getAttribute('aria-pressed')).toBe('true')
+    expect(filter.getAttribute('aria-pressed')).toBe('true')
 
     await act(async () => click(cueB))
-    expect(filterA.getAttribute('aria-pressed')).toBe('true')
-    expect(volumeB.getAttribute('aria-pressed')).toBe('true')
+    expect(deckB.getAttribute('aria-pressed')).toBe('true')
+    expect(volume.getAttribute('aria-pressed')).toBe('true')
+    expect(filter.getAttribute('aria-pressed')).toBe('true')
+
+    expect(swapHands.getAttribute('aria-pressed')).toBe('false')
+    await act(async () => click(swapHands))
+    expect(swapHands.getAttribute('aria-pressed')).toBe('true')
+    await act(async () => click(swapHands))
+    expect(swapHands.getAttribute('aria-pressed')).toBe('false')
   })
 
   it('keeps BPM Sync honest when only one deck is available', async () => {

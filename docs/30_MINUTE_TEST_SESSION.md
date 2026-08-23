@@ -71,18 +71,18 @@ Expected: Play and Pause never affect the other deck. Cue pauses only its deck a
 
 ## Test 3 - Volume and Filter - 4 minutes
 
-### VOL-1 - Left hand controls Deck A
+### VOL-1 - Left hand controls selected deck Volume
 
-1. Select Deck A Volume.
+1. Select Deck A, then leave Volume on.
 2. Show the left hand without moving for one second.
 3. Move it slowly up, then down.
 4. Close the hand.
 
 Expected: Volume does not jump on first detection. Movement is smooth and stops when the hand closes.
 
-### FIL-1 - Right hand controls Deck B
+### FIL-1 - Right hand controls selected deck Filter
 
-1. Select Deck B Filter.
+1. Keep Deck A selected, then leave Filter on.
 2. Show the right hand without rotating for one second.
 3. Rotate the wrist in both directions.
 4. Close the hand or remove it from view.
@@ -95,18 +95,27 @@ Expected: Filter starts from its current value, moves clearly in both directions
 
 1. Play both decks at a safe volume.
 2. Use the left hand to move Deck A Volume.
-3. At the same time, rotate the right wrist to move Deck B Filter.
+3. At the same time, rotate the right wrist to move Deck A Filter.
 4. Cross the hands briefly, then separate them.
 
-Expected: each hand keeps its deck. No deck swap, sudden jump, or stuck control occurs.
+Expected: both controls move on Deck A only. No deck swap, sudden jump, or stuck control occurs. Select Deck B and repeat to confirm both hands move Deck B only.
 
 ### AIR-1 - Point and dwell
 
-1. Point at Cue A, Play A, Volume A, and Filter A.
-2. Repeat on the visible Deck B controls.
+1. Point at Cue A, Play A, and the selected deck's Volume with the left hand.
+2. Point at Cue B, Play B, and the selected deck's Filter with the right hand.
 3. Move through the empty center of the camera without dwelling on a control.
 
 Expected: the cursor matches the fingertip, only the intended control activates, and passing through empty space does nothing.
+
+### HAND-2 - Toggle and Swap Hands
+
+1. Click Volume once to turn it off, then move the left hand.
+2. Click Volume again to turn it on.
+3. Repeat with Filter and the right hand.
+4. Click Swap Hands only if detection is reversed, then repeat both movements.
+
+Expected: clicking an active control turns it off without changing the other control. Swap Hands changes detection ownership once and remains visibly active until clicked again.
 
 ## Test 5 - BPM Sync - 3 minutes
 

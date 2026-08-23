@@ -409,7 +409,7 @@ describe('DJ mixer filter gesture integration', () => {
     expect(current.gesturePhase).toBe('armed')
   })
 
-  it('lets the left hand own Deck A while the right hand owns Deck B', async () => {
+  it('lets both hands control the selected deck at the same time', async () => {
     await act(async () => {
       current.setAudioElement('b', createAudioElement())
       await current.loadFile(
@@ -428,7 +428,7 @@ describe('DJ mixer filter gesture integration', () => {
       ])
     })
     expect(current.decks.a.volume).toBe(82)
-    expect(current.decks.b.filter).toBe(50)
+    expect(current.decks.a.filter).toBe(50)
 
     await act(async () => {
       vi.advanceTimersByTime(80)
@@ -438,24 +438,50 @@ describe('DJ mixer filter gesture integration', () => {
       ])
     })
     expect(current.decks.a.volume).toBeGreaterThan(82)
-    expect(current.decks.b.filter).not.toBe(50)
-    expect(current.decks.a.filter).toBe(50)
+    expect(current.decks.a.filter).not.toBe(50)
     expect(current.decks.b.volume).toBe(82)
-    expect(current.gestureStatus).toContain('Deck A volume')
-    expect(current.gestureStatus).toContain('Deck B filter')
+    expect(current.decks.b.filter).toBe(50)
+    expect(current.gestureStatus).toContain('Left volume')
+    expect(current.gestureStatus).toContain('Right filter')
 
     await act(async () => {
       vi.advanceTimersByTime(80)
       current.handleHandsFrame([trackedHand('Left', { y: 0.3 })])
     })
     const heldVolume = current.decks.a.volume
-    expect(current.decks.b.filter).not.toBe(50)
+    expect(current.decks.a.filter).not.toBe(50)
 
     await act(async () => {
       vi.advanceTimersByTime(FILTER_GESTURE_RELEASE_MS)
     })
-    expect(current.decks.b.filter).toBe(50)
+    expect(current.decks.a.filter).toBe(50)
     expect(current.decks.a.volume).toBe(heldVolume)
+  })
+
+  it('swaps detector ownership without changing the left-volume and right-filter product labels', async () => {
+    await act(async () => {
+      current.setDeckVolume('a', DJ_NEUTRAL_VALUES.volume)
+      current.setDeckFilter('a', DJ_NEUTRAL_VALUES.filter)
+      current.swapPerformanceHands()
+    })
+    expect(current.performanceHandsSwapped).toBe(true)
+
+    await act(async () => {
+      current.handleHandsFrame([
+        trackedHand('Left', { wristAngle: 0 }),
+        trackedHand('Right', { y: 0.5 }),
+      ])
+      vi.advanceTimersByTime(80)
+      current.handleHandsFrame([
+        trackedHand('Left', { wristAngle: (-25 * Math.PI) / 180 }),
+        trackedHand('Right', { y: 0.3 }),
+      ])
+    })
+
+    expect(current.decks.a.volume).toBeGreaterThan(DJ_NEUTRAL_VALUES.volume)
+    expect(current.decks.a.filter).not.toBe(DJ_NEUTRAL_VALUES.filter)
+    expect(current.gestureStatus).toContain('Left volume')
+    expect(current.gestureStatus).toContain('Right filter')
   })
 
   it('offers Tap BPM instead of claiming analysis for tracks above the waveform limit', async () => {
@@ -480,6 +506,7 @@ describe('DJ mixer filter gesture integration', () => {
   it('ignores dual-hand frames on Tracks and enables them only for Perform', async () => {
     await act(async () => {
       current.setPerformanceGestureInputEnabled(false)
+      current.setDeckFilter('a', DJ_NEUTRAL_VALUES.filter)
       current.setAudioElement('b', createAudioElement())
       await current.loadFile(
         'b',
@@ -500,7 +527,7 @@ describe('DJ mixer filter gesture integration', () => {
       ])
     })
     expect(current.decks.a.volume).toBe(DJ_NEUTRAL_VALUES.volume)
-    expect(current.decks.b.filter).toBe(DJ_NEUTRAL_VALUES.filter)
+    expect(current.decks.a.filter).toBe(DJ_NEUTRAL_VALUES.filter)
 
     await act(async () => {
       current.setPerformanceGestureInputEnabled(true)
@@ -515,7 +542,7 @@ describe('DJ mixer filter gesture integration', () => {
       ])
     })
     expect(current.decks.a.volume).not.toBe(DJ_NEUTRAL_VALUES.volume)
-    expect(current.decks.b.filter).not.toBe(DJ_NEUTRAL_VALUES.filter)
+    expect(current.decks.a.filter).not.toBe(DJ_NEUTRAL_VALUES.filter)
   })
 
   it('disarms and blocks dual-hand input when leaving Perform', async () => {
@@ -534,12 +561,12 @@ describe('DJ mixer filter gesture integration', () => {
         trackedHand('Right', { wristAngle: (-25 * Math.PI) / 180 }),
       ])
     })
-    expect(current.decks.b.filter).not.toBe(DJ_NEUTRAL_VALUES.filter)
+    expect(current.decks.a.filter).not.toBe(DJ_NEUTRAL_VALUES.filter)
 
     await act(async () => {
       current.setPerformanceGestureInputEnabled(false)
     })
-    expect(current.decks.b.filter).toBe(DJ_NEUTRAL_VALUES.filter)
+    expect(current.decks.a.filter).toBe(DJ_NEUTRAL_VALUES.filter)
     expect(current.gesturePhase).toBe('locked')
 
     await act(async () => {
@@ -548,10 +575,10 @@ describe('DJ mixer filter gesture integration', () => {
         trackedHand('Right', { wristAngle: (-50 * Math.PI) / 180 }),
       ])
     })
-    expect(current.decks.b.filter).toBe(DJ_NEUTRAL_VALUES.filter)
+    expect(current.decks.a.filter).toBe(DJ_NEUTRAL_VALUES.filter)
   })
 
-  it('can choose a different continuous control for either deck without changing ownership', async () => {
+  it('toggles volume and filter independently for the selected deck', async () => {
     await act(async () => {
       current.setAudioElement('b', createAudioElement())
       await current.loadFile(
@@ -561,38 +588,53 @@ describe('DJ mixer filter gesture integration', () => {
       )
     })
     await act(async () => {
-      current.selectPerformanceControl('a', 'filter')
-      current.selectPerformanceControl('b', 'volume')
       current.handleHandsFrame([
-        trackedHand('Left', { wristAngle: 0 }),
-        trackedHand('Right', { y: 0.5 }),
+        trackedHand('Left', { y: 0.5 }),
+        trackedHand('Right', { wristAngle: 0 }),
       ])
     })
 
     await act(async () => {
       vi.advanceTimersByTime(80)
       current.handleHandsFrame([
-        trackedHand('Left', { wristAngle: (-25 * Math.PI) / 180 }),
-        trackedHand('Right', { y: 0.3 }),
+        trackedHand('Left', { y: 0.3 }),
+        trackedHand('Right', { wristAngle: (-25 * Math.PI) / 180 }),
       ])
     })
 
+    expect(current.decks.a.volume).toBeGreaterThan(82)
     expect(current.decks.a.filter).not.toBe(50)
-    expect(current.decks.b.volume).toBeGreaterThan(82)
-    expect(current.decks.a.volume).toBe(82)
+    expect(current.decks.b.volume).toBe(82)
     expect(current.decks.b.filter).toBe(50)
+
+    const heldVolume = current.decks.a.volume
+    await act(async () => {
+      current.togglePerformanceControl('volume')
+      current.togglePerformanceControl('filter')
+    })
+    expect(current.performanceControls).toEqual({ volume: false, filter: false })
+    expect(current.decks.a.filter).toBe(50)
+
+    await act(async () => {
+      vi.advanceTimersByTime(80)
+      current.handleHandsFrame([
+        trackedHand('Left', { y: 0 }),
+        trackedHand('Right', { wristAngle: (-50 * Math.PI) / 180 }),
+      ])
+    })
+    expect(current.decks.a.volume).toBe(heldVolume)
+    expect(current.decks.a.filter).toBe(50)
   })
 
   it('returns an engaged Deck A hand filter to neutral when Deck B loads', async () => {
     await act(async () => {
       current.setAudioElement('b', createAudioElement())
-      current.selectPerformanceControl('a', 'filter')
-      current.handleHandsFrame([trackedHand('Left', { wristAngle: 0 })])
+      current.handleHandsFrame([trackedHand('Right', { wristAngle: 0 })])
     })
     await act(async () => {
       vi.advanceTimersByTime(80)
       current.handleHandsFrame([
-        trackedHand('Left', { wristAngle: (-25 * Math.PI) / 180 }),
+        trackedHand('Right', { wristAngle: (-25 * Math.PI) / 180 }),
       ])
     })
     expect(current.decks.a.filter).not.toBe(DJ_NEUTRAL_VALUES.filter)
@@ -609,7 +651,7 @@ describe('DJ mixer filter gesture integration', () => {
     await act(async () => {
       vi.advanceTimersByTime(80)
       current.handleHandsFrame([
-        trackedHand('Left', { wristAngle: (-25 * Math.PI) / 180 }),
+        trackedHand('Right', { wristAngle: (-25 * Math.PI) / 180 }),
       ])
     })
     expect(current.decks.a.filter).toBe(DJ_NEUTRAL_VALUES.filter)
@@ -617,7 +659,7 @@ describe('DJ mixer filter gesture integration', () => {
     await act(async () => {
       vi.advanceTimersByTime(80)
       current.handleHandsFrame([
-        trackedHand('Left', { wristAngle: (-50 * Math.PI) / 180 }),
+        trackedHand('Right', { wristAngle: (-50 * Math.PI) / 180 }),
       ])
     })
     expect(current.decks.a.filter).not.toBe(DJ_NEUTRAL_VALUES.filter)
@@ -631,6 +673,9 @@ describe('DJ mixer filter gesture integration', () => {
         new File(['demo-b'], 'demo-b.wav', { type: 'audio/wav' }),
         { knownBpm: 120 },
       )
+    })
+    await act(async () => {
+      current.selectPerformanceDeck('b')
     })
     await act(async () => {
       current.handleHandsFrame([trackedHand('Right', { wristAngle: 0 })])

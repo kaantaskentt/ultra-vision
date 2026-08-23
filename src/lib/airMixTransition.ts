@@ -8,10 +8,12 @@ export type AirMixDeckInput = {
   beatGridConfidence: number
   bpm: number | null
   currentTime: number
+  filter: number
   loaded: boolean
   playing: boolean
   sourceKind: AirMixSourceKind
   tempo: number
+  volume: number
 }
 
 export type AirMixPlanInput = {
@@ -37,6 +39,8 @@ export const AIR_MIX_MIN_GRID_CONFIDENCE = 0.65
 export const AIR_MIX_MIN_FADE_MS = 3_200
 export const AIR_MIX_MAX_FADE_MS = 6_400
 export const AIR_MIX_SCHEDULE_LATE_TOLERANCE_MS = 80
+export const AIR_MIX_MIN_AUDIBLE_VOLUME = 5
+export const AIR_MIX_FILTER_EDGE_GUARD = 4
 
 function normalizedBpm(value: number) {
   if (!Number.isFinite(value) || value <= 0) return null
@@ -125,6 +129,26 @@ function chooseSource(input: AirMixPlanInput): AirMixDeckId | null {
   return null
 }
 
+function deckName(id: AirMixDeckId) {
+  return id === 'a' ? 'Deck A' : 'Deck B'
+}
+
+export function airMixAudibilityIssue(
+  id: AirMixDeckId,
+  deck: AirMixDeckInput,
+) {
+  if (deck.volume < AIR_MIX_MIN_AUDIBLE_VOLUME) {
+    return `${deckName(id)} volume is ${Math.round(deck.volume)}%. Raise it before Assisted Fade.`
+  }
+  if (
+    deck.filter <= AIR_MIX_FILTER_EDGE_GUARD ||
+    deck.filter >= 100 - AIR_MIX_FILTER_EDGE_GUARD
+  ) {
+    return `${deckName(id)} filter is near closed. Return it toward neutral before Assisted Fade.`
+  }
+  return null
+}
+
 export function planAirMix(input: AirMixPlanInput): AirMixPlanResult {
   const { a, b } = input.decks
   if (!a.loaded || !b.loaded) {
@@ -138,6 +162,10 @@ export function planAirMix(input: AirMixPlanInput): AirMixPlanResult {
   const targetId: AirMixDeckId = sourceId === 'a' ? 'b' : 'a'
   const source = input.decks[sourceId]
   const target = input.decks[targetId]
+  const sourceAudibilityIssue = airMixAudibilityIssue(sourceId, source)
+  if (sourceAudibilityIssue) return { ok: false, reason: sourceAudibilityIssue }
+  const targetAudibilityIssue = airMixAudibilityIssue(targetId, target)
+  if (targetAudibilityIssue) return { ok: false, reason: targetAudibilityIssue }
   const sourceEffectiveBpm = source.bpm
     ? source.bpm * (1 + source.tempo / 100)
     : null
