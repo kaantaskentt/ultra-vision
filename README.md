@@ -37,7 +37,7 @@ No account, API key, database, backend, or personal audio files are required for
 2. Allow the private on-device camera, or choose **Use demo instead** for camera-off mode.
 3. Open **Private Local Crate** to choose up to ten tracks from your laptop, then send any track to Deck A or optional Deck B. You can still select **Try demo tracks** when you have no music nearby.
 4. Press **Start performance**. The first loaded deck starts; when both are present, Deck A leads and Deck B is prepared silently for a later transition.
-5. Your physical left hand owns Deck A and your physical right hand owns Deck B. Point and hold over CUE, PLAY, VOLUME, or FILTER; open your palm to move the selected sound control.
+5. Choose Deck A or Deck B. Your physical left hand controls that deck's Volume while your physical right hand controls its Filter. Click either control again to turn it off, and use **Swap hands** if your camera reports handedness backwards.
 6. With two decks loaded, choose **Demo Air Mix** for the bundled set or **Assisted Fade** for uploaded music. Use **Record** to capture, preview, and download the audio-only master mix locally.
 
 Close your hand to lock volume; Filter instead returns to its neutral midpoint after release. A newly detected hand grabs the current value without moving it, then responds only to intentional movement. Pointing and continuous open-palm control are kept separate so aiming at a button cannot accidentally change the sound.
@@ -46,12 +46,12 @@ Close your hand to lock volume; Filter instead returns to its neutral midpoint a
 
 - **Instant demo set** — load two bundled, original, sample-free tracks without finding audio files or generating music at runtime.
 - **Private Local Crate** — select up to ten MP3, WAV, FLAC, or OGG files once per tab and move any of them into Deck A or Deck B without uploading them.
-- **Focused two-deck instrument** — use independent CUE and PLAY controls plus one selected VOLUME or FILTER control per deck.
+- **Focused two-deck instrument** — use independent CUE and PLAY controls, select one deck, then run its VOLUME and FILTER together or toggle either control off.
 - **Decoded beat workspace** — see full-track cyan/violet waveform bars, playheads, and explicitly estimated beat and bar markers directly below the camera.
 - **Camera-first flow** — move through Camera, Load Tracks, and Perform while one persistent private camera stage stays mounted.
-- **Independent hand ownership** — physical left controls Deck A while physical right controls Deck B. Relative pickup prevents first-frame jumps, brief landmark flicker stays latched, and filter release returns smoothly to neutral.
+- **Clear two-hand ownership** — physical left controls Volume and physical right controls Filter on the selected deck. Relative pickup prevents first-frame jumps, brief landmark flicker stays latched, Filter release returns smoothly to neutral, and a visible Swap Hands fallback corrects reversed detection.
 - **BPM tools** — estimate BPM locally, tap a correction, and use one reversible BPM Sync control to match playback rates.
-- **Two honest transition modes** — the bundled demo set uses authored bar timing as a best-effort browser cue for a smooth Air Mix, and retries the following bar if the browser runs late. Uploaded tracks use an immediate Assisted Fade and apply a conservative estimated tempo match only when both local beat analyses are reliable.
+- **Two honest transition modes** — the bundled demo set uses authored bar timing as a best-effort browser cue for a smooth Air Mix, and retries the following bar if the browser runs late. Uploaded tracks use an immediate Assisted Fade and apply a conservative estimated tempo match only when both local beat analyses are reliable. Both modes refuse to start from a silent Volume or near-closed Filter.
 - **Local audio replay** — record the post-master mix, listen to it in a local preview, then download or discard it without uploading the recording.
 - **Vision workspace** — inspect hand landmarks, raised fingers, face signals, frame-change regions, and color coverage.
 - **Pixel Studio** — study color similarity and luminance from an upload or captured frame with transparent, deterministic calculations.

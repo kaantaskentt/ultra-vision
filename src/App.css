@@ -4641,9 +4641,17 @@ input[type='range'] {
   left: 50%;
   display: grid;
   width: min(560px, 52%);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
   transform: translateX(-50%);
+}
+
+.uv-selected-deck-controls {
+  display: grid;
+  width: min(360px, 100%);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  justify-self: center;
+  gap: 7px;
 }
 
 .uv-deck-control-pair {
@@ -4908,6 +4916,37 @@ input[type='range'] {
 .uv-performance-status span {
   color: var(--cyan);
   font-size: 10px;
+}
+
+.uv-swap-hands {
+  display: inline-flex;
+  width: max-content;
+  min-height: 28px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px;
+  border: 1px solid rgba(111, 135, 171, 0.4);
+  border-radius: 999px;
+  background: rgba(8, 19, 34, 0.72);
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.uv-swap-hands:hover,
+.uv-swap-hands:focus-visible,
+.uv-swap-hands[aria-pressed='true'] {
+  border-color: var(--cyan);
+  color: var(--cyan);
+  outline: none;
+}
+
+.uv-swap-hands svg {
+  width: 11px;
+  height: 11px;
 }
 
 .uv-performance-status .uv-performance-camera-error {
@@ -5442,6 +5481,10 @@ input[type='range'] {
     gap: 4px;
   }
 
+  .uv-selected-deck-controls {
+    gap: 4px;
+  }
+
   .uv-deck-control-pair > span {
     font-size: 5.5px;
     letter-spacing: 0.08em;
@@ -5522,6 +5565,13 @@ input[type='range'] {
     font-size: 10px;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .uv-swap-hands {
+    position: absolute;
+    right: 45px;
+    bottom: 0;
+    min-height: 40px;
   }
 
   .uv-secondary-menu {

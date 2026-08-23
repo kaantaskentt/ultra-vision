@@ -32,7 +32,7 @@ export function physicalSlotForRawHandedness(label: string): HandSlot | null {
   const normalized = label.trim().toLowerCase()
   // HandLandmarker sees the unmirrored video frame, while MediaPipe handedness
   // labels assume mirrored selfie input. Swap the raw label once at the
-  // performance ownership boundary: physical left is Deck A, right is Deck B.
+  // performance ownership boundary: physical left and right retain stable slots.
   if (normalized === 'right') return 'left'
   if (normalized === 'left') return 'right'
   return null

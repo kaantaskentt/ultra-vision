@@ -80,10 +80,6 @@ const AIR_TARGET_LABELS: Record<AirTargetId, string> = {
   'play-b': 'Play Deck B',
   volume: 'Volume',
   filter: 'Filter',
-  'volume-a': 'Deck A volume',
-  'filter-a': 'Deck A filter',
-  'volume-b': 'Deck B volume',
-  'filter-b': 'Deck B filter',
 }
 
 const AIR_HAND_SLOTS: AirHandSlot[] = ['left', 'right']
@@ -301,8 +297,9 @@ export function DjRoomScreen({
     cancelAirMix,
     cueDeck: cueMixerDeck,
     decks,
-    selectPerformanceControl,
+    selectPerformanceDeck,
     setPerformanceGestureInputEnabled,
+    togglePerformanceControl,
     togglePlayback,
   } = mixer
   const replay = useLocalReplay({ createMasterCapture: mixer.createMasterCapture })
@@ -341,22 +338,27 @@ export function DjRoomScreen({
           : bothTracksLoaded
             ? 'READY'
             : 'NEEDS 2 DECKS'
+  const performanceHands = useMemo(() => (
+    mixer.performanceHandsSwapped
+      ? { left: stableHands.right, right: stableHands.left }
+      : stableHands
+  ), [mixer.performanceHandsSwapped, stableHands])
   const airPointers = useMemo(() => ({
-    left: stableHands.left && cameraGeometry
+    left: performanceHands.left && cameraGeometry
       ? mapCameraPointToStage(
-          stableHands.left.pointerX ?? stableHands.left.x,
-          stableHands.left.pointerY ?? stableHands.left.y,
+          performanceHands.left.pointerX ?? performanceHands.left.x,
+          performanceHands.left.pointerY ?? performanceHands.left.y,
           cameraGeometry,
         )
       : null,
-    right: stableHands.right && cameraGeometry
+    right: performanceHands.right && cameraGeometry
       ? mapCameraPointToStage(
-          stableHands.right.pointerX ?? stableHands.right.x,
-          stableHands.right.pointerY ?? stableHands.right.y,
+          performanceHands.right.pointerX ?? performanceHands.right.x,
+          performanceHands.right.pointerY ?? performanceHands.right.y,
           cameraGeometry,
         )
       : null,
-  }), [cameraGeometry, stableHands])
+  }), [cameraGeometry, performanceHands])
 
   useEffect(() => {
     if (replay.status !== 'recording') {
@@ -519,14 +521,12 @@ export function DjRoomScreen({
     else if (target === 'play-a') playDeck('a')
     else if (target === 'cue-b') cueDeck('b')
     else if (target === 'play-b') playDeck('b')
-    else if (target === 'volume-a') selectPerformanceControl('a', 'volume')
-    else if (target === 'filter-a') selectPerformanceControl('a', 'filter')
-    else if (target === 'volume-b') selectPerformanceControl('b', 'volume')
-    else if (target === 'filter-b') selectPerformanceControl('b', 'filter')
+    else if (target === 'volume') togglePerformanceControl('volume')
+    else if (target === 'filter') togglePerformanceControl('filter')
   }, [
     cueDeck,
     playDeck,
-    selectPerformanceControl,
+    togglePerformanceControl,
   ])
 
   useEffect(() => {
@@ -558,7 +558,7 @@ export function DjRoomScreen({
     const now = performance.now()
 
     for (const slot of AIR_HAND_SLOTS) {
-      const hand = stableHands[slot]
+      const hand = performanceHands[slot]
       const pointer = airPointers[slot]
       const pointing =
         step === 'perform' && vision.status === 'running' && isPointingHand(hand)
@@ -591,7 +591,7 @@ export function DjRoomScreen({
         : next
     ))
     for (const target of activations) activateAirTarget(target)
-  }, [activateAirTarget, airPointers, airTargetBounds, stableHands, step, vision.status])
+  }, [activateAirTarget, airPointers, airTargetBounds, performanceHands, step, vision.status])
 
   const loadFile = async (id: DeckId, file?: File) => {
     if (!file || interactionLocked) return
@@ -731,7 +731,7 @@ export function DjRoomScreen({
               ? 'Sit back. Raise one open hand and keep it inside the frame.'
               : step === 'tracks'
                 ? 'Add one track or two. Deck B is optional.'
-                : 'Left hand: Deck A. Right hand: Deck B. Point to choose; open palm to move.'}
+                : 'Choose a deck. Left hand controls volume; right hand controls filter.'}
           </p>
         </header>
 
@@ -751,7 +751,10 @@ export function DjRoomScreen({
             overlay={step === 'perform' && vision.status === 'running' ? (
               <div className="uv-live-readout">
                 <span><Hand aria-hidden="true" /> {anyPointing ? 'Aim and hold' : mixer.gestureStatus}</span>
-                <strong>Left · Deck A · Right · Deck B</strong>
+                <strong>
+                  {performanceHands.left ? 'LEFT DETECTED' : 'LEFT WAITING'} · {' '}
+                  {performanceHands.right ? 'RIGHT DETECTED' : 'RIGHT WAITING'}
+                </strong>
               </div>
             ) : undefined}
           />
@@ -803,55 +806,55 @@ export function DjRoomScreen({
                 />
               </div>
               <div className="uv-control-targets">
-                <div className="uv-deck-control-pair deck-a" aria-label="Deck A hand control">
-                  <span>LEFT HAND · DECK A</span>
-                  <PerformanceTarget
-                    target="volume-a"
-                    label="VOLUME"
-                    detail={`${mixer.decks.a.volume}%`}
-                    icon="volume"
-                    airDwell={airDwells.left}
+                <div className="uv-deck-focus" aria-label="Selected performance deck">
+                  <button
+                    type="button"
+                    className={mixer.activeDeck === 'a' ? 'active' : ''}
+                    onClick={() => selectPerformanceDeck('a')}
                     disabled={!mixer.decks.a.loaded}
-                    active={mixer.performanceControls.a === 'volume'}
-                    onClick={() => mixer.selectPerformanceControl('a', 'volume')}
-                  />
-                  <PerformanceTarget
-                    target="filter-a"
-                    label="FILTER"
-                    detail={mixer.decks.a.filter === 50 ? 'Neutral' : `${mixer.decks.a.filter}%`}
-                    icon="filter"
-                    airDwell={airDwells.left}
-                    disabled={!mixer.decks.a.loaded}
-                    active={mixer.performanceControls.a === 'filter'}
-                    onClick={() => mixer.selectPerformanceControl('a', 'filter')}
-                  />
+                    aria-pressed={mixer.activeDeck === 'a'}
+                  >
+                    Deck A
+                  </button>
+                  <button
+                    type="button"
+                    className={mixer.activeDeck === 'b' ? 'active' : ''}
+                    onClick={() => selectPerformanceDeck('b')}
+                    disabled={!mixer.decks.b.loaded}
+                    aria-pressed={mixer.activeDeck === 'b'}
+                  >
+                    Deck B
+                  </button>
                 </div>
-                <div className="uv-deck-control-pair deck-b" aria-label="Deck B hand control">
-                  <span>RIGHT HAND · DECK B</span>
+                <div className="uv-selected-deck-controls" aria-label={`${mixer.activeDeck === 'a' ? 'Deck A' : 'Deck B'} hand controls`}>
                   <PerformanceTarget
-                    target="volume-b"
+                    target="volume"
                     label="VOLUME"
-                    detail={`${mixer.decks.b.volume}%`}
+                    detail={mixer.performanceControls.volume ? `${mixer.decks[mixer.activeDeck].volume}%` : 'Off'}
                     icon="volume"
-                    airDwell={airDwells.right}
-                    disabled={!mixer.decks.b.loaded}
-                    active={mixer.performanceControls.b === 'volume'}
-                    onClick={() => mixer.selectPerformanceControl('b', 'volume')}
+                    airDwell={airDwells.left}
+                    disabled={!mixer.decks[mixer.activeDeck].loaded}
+                    active={mixer.performanceControls.volume}
+                    onClick={() => togglePerformanceControl('volume')}
                   />
                   <PerformanceTarget
-                    target="filter-b"
+                    target="filter"
                     label="FILTER"
-                    detail={mixer.decks.b.filter === 50 ? 'Neutral' : `${mixer.decks.b.filter}%`}
+                    detail={mixer.performanceControls.filter
+                      ? mixer.decks[mixer.activeDeck].filter === 50
+                        ? 'Neutral'
+                        : `${mixer.decks[mixer.activeDeck].filter}%`
+                      : 'Off'}
                     icon="filter"
                     airDwell={airDwells.right}
-                    disabled={!mixer.decks.b.loaded}
-                    active={mixer.performanceControls.b === 'filter'}
-                    onClick={() => mixer.selectPerformanceControl('b', 'filter')}
+                    disabled={!mixer.decks[mixer.activeDeck].loaded}
+                    active={mixer.performanceControls.filter}
+                    onClick={() => togglePerformanceControl('filter')}
                   />
                 </div>
               </div>
               {AIR_HAND_SLOTS.map((slot) => {
-                const hand = stableHands[slot]
+                const hand = performanceHands[slot]
                 const pointer = airPointers[slot]
                 if (!hand || !pointer?.visible || vision.status !== 'running') return null
                 return (
@@ -1023,10 +1026,21 @@ export function DjRoomScreen({
               </button>
             </div>
             <div className="uv-performance-status">
-              <strong id="uv-performance-title">Dual hand control</strong>
+              <strong id="uv-performance-title">
+                {mixer.activeDeck === 'a' ? 'Deck A' : 'Deck B'} selected
+              </strong>
               <span>
-                Left/A · {mixer.performanceControls.a} · Right/B · {mixer.performanceControls.b}
+                Left · Volume {mixer.performanceControls.volume ? 'ON' : 'OFF'} · Right · Filter {mixer.performanceControls.filter ? 'ON' : 'OFF'}
               </span>
+              <button
+                type="button"
+                className="uv-swap-hands"
+                onClick={mixer.swapPerformanceHands}
+                aria-pressed={mixer.performanceHandsSwapped}
+              >
+                <RefreshCw aria-hidden="true" />
+                {mixer.performanceHandsSwapped ? 'Hands swapped' : 'Swap hands'}
+              </button>
               {vision.status === 'error' && (
                 <span className="uv-performance-camera-error" role="alert">
                   {vision.message}

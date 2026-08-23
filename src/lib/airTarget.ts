@@ -1,5 +1,3 @@
-import { clamp } from './vision'
-
 export const AIR_TARGET_DWELL_MS = 650
 export const AIR_TARGET_MAX_DRIFT = 0.055
 
@@ -12,10 +10,6 @@ export type AirTargetId =
   | 'play-b'
   | 'volume'
   | 'filter'
-  | 'volume-a'
-  | 'filter-a'
-  | 'volume-b'
-  | 'filter-b'
 
 export type AirTargetRect = Readonly<{
   left: number
@@ -35,15 +29,11 @@ const AIR_TARGET_IDS: readonly AirTargetId[] = [
   'play-b',
   'volume',
   'filter',
-  'volume-a',
-  'filter-a',
-  'volume-b',
-  'filter-b',
 ]
 
 const SLOT_TARGETS: Readonly<Record<AirHandSlot, ReadonlySet<AirTargetId>>> = {
-  left: new Set(['cue-a', 'play-a', 'volume-a', 'filter-a']),
-  right: new Set(['cue-b', 'play-b', 'volume-b', 'filter-b']),
+  left: new Set(['cue-a', 'play-a', 'volume']),
+  right: new Set(['cue-b', 'play-b', 'filter']),
 }
 
 export type AirDwellState = {
@@ -64,27 +54,6 @@ export function createAirDwellState(): AirDwellState {
     originX: null,
     originY: null,
   }
-}
-
-export function airTargetAt(
-  x: number,
-  y: number,
-  slot?: AirHandSlot,
-): AirTargetId | null {
-  const px = clamp(x)
-  const py = clamp(y)
-
-  if (slot !== 'right' && px <= 0.22 && py >= 0.16 && py < 0.48) return 'cue-a'
-  if (slot !== 'right' && px <= 0.22 && py >= 0.48 && py <= 0.82) return 'play-a'
-  if (slot !== 'left' && px >= 0.78 && py >= 0.16 && py < 0.48) return 'cue-b'
-  if (slot !== 'left' && px >= 0.78 && py >= 0.48 && py <= 0.82) return 'play-b'
-  if (slot === 'left' && py >= 0.72 && px >= 0.26 && px < 0.38) return 'volume-a'
-  if (slot === 'left' && py >= 0.72 && px >= 0.38 && px <= 0.5) return 'filter-a'
-  if (slot === 'right' && py >= 0.72 && px >= 0.5 && px < 0.62) return 'volume-b'
-  if (slot === 'right' && py >= 0.72 && px >= 0.62 && px <= 0.74) return 'filter-b'
-  if (py >= 0.72 && px >= 0.32 && px < 0.5) return 'volume'
-  if (py >= 0.72 && px >= 0.5 && px <= 0.68) return 'filter'
-  return null
 }
 
 export function airTargetAtBounds(
@@ -164,7 +133,10 @@ export function transitionAirDwell(
     }
   }
 
-  const progress = clamp((event.now - state.startedAt) / AIR_TARGET_DWELL_MS)
+  const progress = Math.min(
+    1,
+    Math.max(0, (event.now - state.startedAt) / AIR_TARGET_DWELL_MS),
+  )
   const shouldActivate = progress >= 1 && !state.fired
   return {
     state: { ...state, progress, fired: state.fired || shouldActivate },

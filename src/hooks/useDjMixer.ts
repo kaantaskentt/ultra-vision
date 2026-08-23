@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { equalPowerCrossfade } from '../lib/djAudio'
-import {
-  authoredBarRescheduleDelayMs,
-  planAirMix,
-  sourceOnlyCrossfader,
-  type AirMixMode,
-  type AirMixSourceKind,
-} from '../lib/airMixTransition'
+import type { AirMixMode, AirMixSourceKind } from '../lib/airMixTransition'
 import {
   assignHandsToStableSlots,
   createHandAssignmentState,
@@ -33,6 +27,7 @@ import { clamp, type GestureFrame, type HandSummary } from '../lib/vision'
 export type DeckId = 'a' | 'b'
 export type DjControl = 'crossfader' | 'volume' | 'filter'
 export type PerformanceControl = 'volume' | 'filter'
+export type PerformanceControls = Record<PerformanceControl, boolean>
 export type AirMixPhase = 'idle' | 'scheduled' | 'fading' | 'complete' | 'error'
 export type AirMixDirection = 'a-to-b' | 'b-to-a'
 export type AirMixState = {
@@ -139,6 +134,16 @@ type PositionGesture = {
 }
 
 const DECK_IDS: DeckId[] = ['a', 'b']
+let airMixEnginePromise: Promise<typeof import('../lib/airMixTransition')> | null = null
+
+function loadAirMixEngine() {
+  airMixEnginePromise ??= import('../lib/airMixTransition')
+  return airMixEnginePromise
+}
+
+function sourceOnlyCrossfader(deck: DeckId) {
+  return deck === 'a' ? -100 : 100
+}
 const MAX_AUDIO_BYTES = 100 * 1024 * 1024
 export const MAX_BPM_ANALYSIS_BYTES = 8 * 1024 * 1024
 export const MAX_TRACK_ANALYSIS_BYTES = 32 * 1024 * 1024
@@ -565,9 +570,11 @@ export function useDjMixer() {
   const [crossfader, setCrossfaderState] = useState(0)
   const [activeDeck, setActiveDeck] = useState<DeckId>('a')
   const [selectedControl, setSelectedControl] = useState<DjControl>('crossfader')
-  const [performanceControls, setPerformanceControls] = useState<
-    Record<DeckId, PerformanceControl>
-  >({ a: 'volume', b: 'filter' })
+  const [performanceControls, setPerformanceControls] = useState<PerformanceControls>({
+    volume: true,
+    filter: true,
+  })
+  const [performanceHandsSwapped, setPerformanceHandsSwapped] = useState(false)
   const [performanceAudioReady, setPerformanceAudioReady] = useState(false)
   const [airMix, setAirMix] = useState<AirMixState>(INITIAL_AIR_MIX_STATE)
   const [gestureStatus, setGestureStatus] = useState('Waiting for a hand')
@@ -581,6 +588,7 @@ export function useDjMixer() {
     'The playing deck leads. Click again to restore both original tempos.',
   )
   const decksRef = useRef(decks)
+  const activeDeckRef = useRef(activeDeck)
   const crossfaderRef = useRef(crossfader)
   const bpmSyncRef = useRef<BpmSyncSnapshot | null>(null)
   const audioElementsRef = useRef<Record<DeckId, HTMLAudioElement | null>>({ a: null, b: null })
@@ -616,10 +624,11 @@ export function useDjMixer() {
   const gestureClutchRef = useRef<GestureClutchState>(createGestureClutchState())
   const positionGestureRef = useRef<PositionGesture | null>(null)
   const filterReleaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const performanceControlsRef = useRef<Record<DeckId, PerformanceControl>>({
-    a: 'volume',
-    b: 'filter',
+  const performanceControlsRef = useRef<PerformanceControls>({
+    volume: true,
+    filter: true,
   })
+  const performanceHandsSwappedRef = useRef(false)
   const handPositionGesturesRef = useRef<Record<DeckId, PositionGesture | null>>({
     a: null,
     b: null,
@@ -631,7 +640,12 @@ export function useDjMixer() {
   const handFilterReleaseTimersRef = useRef<
     Record<DeckId, ReturnType<typeof setTimeout> | null>
   >({ a: null, b: null })
-  const lastHandGestureUpdateAtRef = useRef<Record<DeckId, number>>({ a: 0, b: 0 })
+  const lastHandGestureUpdateAtRef = useRef<
+    Record<DeckId, Record<PerformanceControl, number>>
+  >({
+    a: { volume: 0, filter: 0 },
+    b: { volume: 0, filter: 0 },
+  })
   const handAssignmentRef = useRef<HandAssignmentState>(createHandAssignmentState())
   const performanceAudioReadyRef = useRef(false)
   const airMixGenerationRef = useRef(0)
@@ -643,12 +657,20 @@ export function useDjMixer() {
   }, [decks])
 
   useEffect(() => {
+    activeDeckRef.current = activeDeck
+  }, [activeDeck])
+
+  useEffect(() => {
     crossfaderRef.current = crossfader
   }, [crossfader])
 
   useEffect(() => {
     performanceControlsRef.current = performanceControls
   }, [performanceControls])
+
+  useEffect(() => {
+    performanceHandsSwappedRef.current = performanceHandsSwapped
+  }, [performanceHandsSwapped])
 
   useEffect(() => {
     performanceAudioReadyRef.current = performanceAudioReady
@@ -784,7 +806,7 @@ export function useDjMixer() {
       cancelHandFilterRelease(id)
       handPositionGesturesRef.current[id] = null
       handFilterGesturesRef.current[id] = createFilterGestureState()
-      lastHandGestureUpdateAtRef.current[id] = 0
+      lastHandGestureUpdateAtRef.current[id] = { volume: 0, filter: 0 }
     },
     [cancelHandFilterRelease],
   )
@@ -1244,6 +1266,7 @@ export function useDjMixer() {
     }
 
     try {
+      const airMixReady = loadAirMixEngine()
       const leadGraphReady = ensureDeckGraph(leadId)
       const playbackPromises: Promise<unknown>[] = []
 
@@ -1264,7 +1287,7 @@ export function useDjMixer() {
         playbackPromises.push(prime)
       }
 
-      await Promise.all([leadGraphReady, ...playbackPromises])
+      await Promise.all([airMixReady, leadGraphReady, ...playbackPromises])
       const leadCrossfader = sourceOnlyCrossfader(leadId)
       crossfaderRef.current = leadCrossfader
       setCrossfaderState(leadCrossfader)
@@ -1272,6 +1295,8 @@ export function useDjMixer() {
       for (const id of readyIds) patchDeck(id, { error: null })
       setPerformanceAudioReady(true)
       performanceAudioReadyRef.current = true
+      activeDeckRef.current = leadId
+      setActiveDeck(leadId)
       setGestureStatus(
         primedIds.length
           ? `${deckLabel(leadId)} playing · ${deckLabel(primedIds[0])} ready for air control`
@@ -1569,6 +1594,10 @@ export function useDjMixer() {
       return false
     }
 
+    const loadGeneration = airMixGenerationRef.current
+    const { authoredBarRescheduleDelayMs, planAirMix } = await loadAirMixEngine()
+    if (airMixGenerationRef.current !== loadGeneration) return false
+
     // Air Mix owns the target tempo for the lifetime of this transition.
     releaseBpmSync('Air Mix released BPM Sync')
     const liveCurrentTime = (id: DeckId) => {
@@ -1586,10 +1615,12 @@ export function useDjMixer() {
           beatGridConfidence: decksRef.current.a.beatGridConfidence,
           bpm: decksRef.current.a.bpm,
           currentTime: liveCurrentTime('a'),
+          filter: decksRef.current.a.filter,
           loaded: decksRef.current.a.loaded,
           playing: decksRef.current.a.playing,
           sourceKind: decksRef.current.a.sourceKind,
           tempo: decksRef.current.a.tempo,
+          volume: decksRef.current.a.volume,
         },
         b: {
           authoredBarOffsetSeconds: decksRef.current.b.authoredBarOffsetSeconds,
@@ -1597,10 +1628,12 @@ export function useDjMixer() {
           beatGridConfidence: decksRef.current.b.beatGridConfidence,
           bpm: decksRef.current.b.bpm,
           currentTime: liveCurrentTime('b'),
+          filter: decksRef.current.b.filter,
           loaded: decksRef.current.b.loaded,
           playing: decksRef.current.b.playing,
           sourceKind: decksRef.current.b.sourceKind,
           tempo: decksRef.current.b.tempo,
+          volume: decksRef.current.b.volume,
         },
       },
     })
@@ -2063,25 +2096,64 @@ export function useDjMixer() {
     [activeDeck, disarmGesture, selectedControl, setDeckFilter],
   )
 
-  const selectPerformanceControl = useCallback(
-    (deck: DeckId, control: PerformanceControl) => {
-      const previous = performanceControlsRef.current[deck]
-      resetHandGestureSession(deck)
-      if (previous === 'filter' && control !== 'filter') {
-        setDeckFilter(deck, DJ_NEUTRAL_VALUES.filter, 0.12)
+  const selectPerformanceDeck = useCallback(
+    (deck: DeckId) => {
+      if (!decksRef.current[deck].loaded) {
+        setGestureStatus(`Load ${deckLabel(deck)} before selecting it`)
+        return
       }
-      const next = { ...performanceControlsRef.current, [deck]: control }
-      performanceControlsRef.current = next
-      setPerformanceControls(next)
+      const previousDeck = activeDeckRef.current
+      for (const id of DECK_IDS) resetHandGestureSession(id)
+      if (previousDeck !== deck) {
+        setDeckFilter(previousDeck, DJ_NEUTRAL_VALUES.filter, 0.12)
+      }
+      activeDeckRef.current = deck
       setActiveDeck(deck)
       setGestureStatus(
-        control === 'filter'
-          ? `${deckLabel(deck)} hand control · open palm and rotate your wrist`
-          : `${deckLabel(deck)} hand control · open palm and move up or down`,
+        `${deckLabel(deck)} selected · left hand volume · right hand filter`,
       )
     },
     [resetHandGestureSession, setDeckFilter],
   )
+
+  const togglePerformanceControl = useCallback(
+    (control: PerformanceControl) => {
+      const deck = activeDeckRef.current
+      if (!decksRef.current[deck].loaded) {
+        setGestureStatus(`Load ${deckLabel(deck)} before enabling hand control`)
+        return
+      }
+      const enabled = !performanceControlsRef.current[control]
+      resetHandGestureSession(deck)
+      if (control === 'filter' && !enabled) {
+        setDeckFilter(deck, DJ_NEUTRAL_VALUES.filter, 0.12)
+      }
+      const next = { ...performanceControlsRef.current, [control]: enabled }
+      performanceControlsRef.current = next
+      setPerformanceControls(next)
+      const hand = control === 'volume' ? 'Left hand' : 'Right hand'
+      setGestureStatus(
+        enabled
+          ? `${hand} ${control} enabled for ${deckLabel(deck)}`
+          : `${hand} ${control} off · ${deckLabel(deck)} value locked`,
+      )
+    },
+    [resetHandGestureSession, setDeckFilter],
+  )
+
+  const swapPerformanceHands = useCallback(() => {
+    const deck = activeDeckRef.current
+    for (const id of DECK_IDS) resetHandGestureSession(id)
+    setDeckFilter(deck, DJ_NEUTRAL_VALUES.filter, 0.12)
+    const next = !performanceHandsSwappedRef.current
+    performanceHandsSwappedRef.current = next
+    setPerformanceHandsSwapped(next)
+    setGestureStatus(
+      next
+        ? 'Hand detection swapped · left still controls volume · right still controls filter'
+        : 'Standard hand detection restored · left volume · right filter',
+    )
+  }, [resetHandGestureSession, setDeckFilter])
 
   const handleHandsFrame = useCallback(
     (hands: HandSummary[]) => {
@@ -2089,53 +2161,38 @@ export function useDjMixer() {
       const now = performance.now()
       const assignment = assignHandsToStableSlots(handAssignmentRef.current, hands, now)
       handAssignmentRef.current = assignment.state
-      const handByDeck: Record<DeckId, HandSummary | undefined> = {
-        a: assignment.left ?? undefined,
-        b: assignment.right ?? undefined,
-      }
+      const deck = activeDeckRef.current
+      const volumeHand = performanceHandsSwappedRef.current
+        ? assignment.right
+        : assignment.left
+      const filterHand = performanceHandsSwappedRef.current
+        ? assignment.left
+        : assignment.right
       let anyOpen = false
       const status: string[] = []
 
-      for (const deck of DECK_IDS) {
-        const hand = handByDeck[deck]
-        const control = performanceControlsRef.current[deck]
-        const open = Boolean(hand && hand.count >= GESTURE_ENGAGE_FINGERS)
+      if (!decksRef.current[deck].loaded) {
+        resetHandGestureSession(deck)
+        setGesturePhase('locked')
+        setGestureStatus(`${deckLabel(deck)} is empty`)
+        return
+      }
 
-        if (!decksRef.current[deck].loaded) {
-          resetHandGestureSession(deck)
-          status.push(`${deckLabel(deck)} empty`)
-          continue
-        }
-
-        if (!open || !hand) {
-          handPositionGesturesRef.current[deck] = null
-          const filterState = handFilterGesturesRef.current[deck]
-          if (filterState.phase !== 'idle') {
-            const transition = transitionFilterGesture(filterState, {
-              type: 'lost',
-              now,
-            })
-            handFilterGesturesRef.current[deck] = transition.state
-            if (
-              transition.command === 'schedule-neutral' &&
-              transition.state.phase === 'release-grace'
-            ) {
-              scheduleHandFilterRelease(deck, transition.state.releaseAt)
-            }
-          }
-          status.push(`${deckLabel(deck)} ${control} ready`)
-          continue
-        }
-
+      const volumeOpen = Boolean(
+        performanceControlsRef.current.volume &&
+        volumeHand &&
+        volumeHand.count >= GESTURE_ENGAGE_FINGERS,
+      )
+      if (!volumeOpen || !volumeHand) {
+        handPositionGesturesRef.current[deck] = null
+        status.push(`Left volume ${performanceControlsRef.current.volume ? 'ready' : 'off'}`)
+      } else {
         anyOpen = true
-        if (now - lastHandGestureUpdateAtRef.current[deck] < 55) {
-          status.push(`${deckLabel(deck)} ${control} held`)
-          continue
-        }
-        lastHandGestureUpdateAtRef.current[deck] = now
-
-        if (control === 'volume') {
-          const input = 1 - hand.y
+        if (now - lastHandGestureUpdateAtRef.current[deck].volume < 55) {
+          status.push('Left volume held')
+        } else {
+          lastHandGestureUpdateAtRef.current[deck].volume = now
+          const input = 1 - volumeHand.y
           let gesture = handPositionGesturesRef.current[deck]
           if (gesture?.control !== 'volume' || gesture.deck !== deck) {
             gesture = {
@@ -2164,14 +2221,41 @@ export function useDjMixer() {
             )
             setDeckVolume(deck, value)
           }
-          status.push(`${deckLabel(deck)} volume ${decksRef.current[deck].volume}%`)
-          continue
+          status.push(`Left volume ${decksRef.current[deck].volume}%`)
         }
+      }
 
+      const filterOpen = Boolean(
+        performanceControlsRef.current.filter &&
+        filterHand &&
+        filterHand.count >= GESTURE_ENGAGE_FINGERS,
+      )
+      if (!filterOpen || !filterHand) {
+        const filterState = handFilterGesturesRef.current[deck]
+        if (filterState.phase !== 'idle') {
+          const transition = transitionFilterGesture(filterState, {
+            type: 'lost',
+            now,
+          })
+          handFilterGesturesRef.current[deck] = transition.state
+          if (
+            transition.command === 'schedule-neutral' &&
+            transition.state.phase === 'release-grace'
+          ) {
+            scheduleHandFilterRelease(deck, transition.state.releaseAt)
+          }
+        }
+        status.push(`Right filter ${performanceControlsRef.current.filter ? 'ready' : 'off'}`)
+      } else if (now - lastHandGestureUpdateAtRef.current[deck].filter < 55) {
+        anyOpen = true
+        status.push('Right filter held')
+      } else {
+        anyOpen = true
+        lastHandGestureUpdateAtRef.current[deck].filter = now
         const transition = transitionFilterGesture(handFilterGesturesRef.current[deck], {
           type: 'sample',
           deck,
-          angle: hand.wristAngle,
+          angle: filterHand.wristAngle,
           currentValue: decksRef.current[deck].filter,
           now,
         })
@@ -2187,7 +2271,7 @@ export function useDjMixer() {
           )
           setDeckFilter(deck, value)
         }
-        status.push(`${deckLabel(deck)} filter ${decksRef.current[deck].filter}%`)
+        status.push(`Right filter ${decksRef.current[deck].filter}%`)
       }
 
       gestureEngagedRef.current = anyOpen
@@ -2594,6 +2678,7 @@ export function useDjMixer() {
     activeDeck,
     selectedControl,
     performanceControls,
+    performanceHandsSwapped,
     performanceAudioReady,
     airMix,
     gestureStatus,
@@ -2625,7 +2710,9 @@ export function useDjMixer() {
     toggleBpmSync,
     tapTempo,
     selectControl,
-    selectPerformanceControl,
+    selectPerformanceDeck,
+    togglePerformanceControl,
+    swapPerformanceHands,
     setPerformanceGestureInputEnabled,
     resetControl,
     resetMix,

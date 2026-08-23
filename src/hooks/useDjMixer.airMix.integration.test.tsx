@@ -225,6 +225,26 @@ describe('DJ mixer Air Mix lifecycle', () => {
     expect(renderUpdates - updatesBeforeFade).toBeLessThan(100)
   })
 
+  it('refuses Assisted Fade when the audible source has no channel volume', async () => {
+    await act(async () => {
+      await current.startPerformance()
+      current.setDeckVolume('a', 0)
+    })
+
+    let started = true
+    await act(async () => {
+      started = await current.startAirMix()
+    })
+
+    expect(started).toBe(false)
+    expect(current.airMix).toEqual(expect.objectContaining({
+      copy: 'Deck A volume is 0%. Raise it before Assisted Fade.',
+      phase: 'error',
+    }))
+    expect(audioB.play).toHaveBeenCalledTimes(1)
+    expect(audioB.paused).toBe(true)
+  })
+
   it('restores the paused target to its exact pre-run position when cancelled', async () => {
     await act(async () => {
       await current.startPerformance()

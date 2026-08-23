@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { airTargetAt } from './airTarget'
+import { airTargetAtBounds } from './airTarget'
 import { mapCameraPointToStage } from './cameraGeometry'
 
 describe('camera cover geometry', () => {
@@ -49,10 +49,13 @@ describe('camera cover geometry', () => {
       objectPositionY: 0.42,
     }
     const pointer = mapCameraPointToStage(0.27, 0.3, geometry)
+    const bounds = {
+      'cue-a': { left: 0, top: 0.16, right: 0.22, bottom: 0.48 },
+    } as const
 
-    expect(airTargetAt(0.27, 0.3, 'left')).toBeNull()
+    expect(airTargetAtBounds(0.27, 0.3, bounds, 'left')).toBeNull()
     expect(pointer.visible).toBe(true)
-    expect(airTargetAt(pointer.x, pointer.y, 'left')).toBe('cue-a')
+    expect(airTargetAtBounds(pointer.x, pointer.y, bounds, 'left')).toBe('cue-a')
   })
 
   it('preserves display-oriented mirrored x coordinates instead of flipping twice', () => {
