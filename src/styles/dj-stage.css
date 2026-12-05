@@ -66,6 +66,50 @@
 .uv-camera-actions .button.primary { order: -1; background: linear-gradient(100deg, #5277e7, #86cde7); color: #051426; font-weight: 800; }
 .uv-camera-actions { gap: 9px; }
 .uv-camera-actions > span { color: #aabbd0; }
+.flow-camera .uv-camera-shell {
+  width: min(960px, 100%);
+  transition: width 520ms cubic-bezier(.2, .75, .25, 1), height 520ms cubic-bezier(.2, .75, .25, 1);
+}
+.flow-camera .uv-camera-shell[data-camera-entry] {
+  width: min(1160px, 100%);
+  height: clamp(320px, 54vh, 460px);
+}
+.flow-camera .uv-camera-shell .camera-stage {
+  transition: border-color 240ms ease, box-shadow 360ms ease;
+}
+.flow-camera [data-camera-entry='open'] .camera-stage {
+  border-color: #78b8d5;
+  box-shadow: 0 16px 48px #0006, 0 0 30px #78b8d522;
+}
+.flow-camera [data-camera-entry='confirmed'] .camera-stage {
+  border-color: #69dba3;
+  box-shadow: 0 16px 48px #0006, 0 0 34px #69dba333;
+}
+.uv-hand-lock {
+  position: absolute;
+  z-index: 4;
+  width: 46px;
+  aspect-ratio: 1;
+  border: 1px solid #a6f3c9;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #071521, 0 0 14px #72f6af65;
+  translate: -50% -50%;
+  pointer-events: none;
+  animation: uv-hand-acquired 280ms ease-out both;
+}
+@keyframes uv-hand-acquired {
+  from { opacity: 0; scale: 1.6; }
+  to { opacity: 1; scale: 1; }
+}
+.flow-tracks .uv-track-loader { animation: uv-tracks-enter 260ms ease-out both; }
+@keyframes uv-tracks-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (max-width: 600px) {
+  .flow-camera .uv-camera-shell { width: calc(100% - 16px); }
+  .flow-camera .uv-camera-shell[data-camera-entry] { height: clamp(280px, 42vh, 342px); }
+}
 .uv-hand-check {
   position: absolute;
   bottom: 18px;
@@ -95,7 +139,8 @@
   box-shadow: 0 0 22px #69dba336;
 }
 @media (prefers-reduced-motion: reduce) {
-  .uv-hand-check { transition: none; }
+  .flow-camera .uv-camera-shell, .flow-camera .uv-camera-shell .camera-stage, .uv-hand-check { transition: none; }
+  .uv-hand-lock, .flow-tracks .uv-track-loader { animation: none; }
 }
 .flow-tracks .uv-camera-shell { display: none; }
 .uv-track-slot { min-height: 220px; padding: 34px 20px 20px; border-color: #3c6178; }
