@@ -1,39 +1,108 @@
-import { useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
+import './styles/dj-stage.css'
 import {
   AppHeader,
   PrivacyFooter,
   type Screen,
 } from './components/AppShell'
 import { useDjMixer } from './hooks/useDjMixer'
+import { useLocalReplay } from './hooks/useLocalReplay'
 import { useVisionRuntime } from './hooks/useVisionRuntime'
-import type { TargetColor } from './lib/vision'
+import type { HandSummary, TargetColor } from './lib/vision'
+import type { LocalCrateTrack } from './lib/localCrate'
 import { DjRoomScreen } from './screens/DjRoomScreen'
-import { VisionScreen } from './screens/VisionScreen'
+const VisionScreen = lazy(() => import('./screens/VisionScreen').then((module) => ({ default: module.VisionScreen })))
+
+const ignorePrimaryGestureFrame = () => undefined
 
 function App() {
   const [screen, setScreen] = useState<Screen>('dj-room')
+  const [djNavigationLocked, setDjNavigationLocked] = useState(false)
   const [targetColor, setTargetColor] = useState<TargetColor>('purple')
+  const [localCrate, setLocalCrate] = useState<LocalCrateTrack[]>([])
   const mixer = useDjMixer()
+  const replay = useLocalReplay({ createMasterCapture: mixer.createMasterCapture })
+  const {
+    cancelDemoMix,
+    handleHandsFrame,
+    releaseGestureSession,
+    setAudioElement,
+  } = mixer
+  const setDeckAAudioElement = useCallback(
+    (element: HTMLAudioElement | null) => setAudioElement('a', element),
+    [setAudioElement],
+  )
+  const setDeckBAudioElement = useCallback(
+    (element: HTMLAudioElement | null) => setAudioElement('b', element),
+    [setAudioElement],
+  )
+  const handleVisionHands = useCallback(
+    (hands: HandSummary[], sampleTime: number) => {
+      if (screen === 'dj-room') handleHandsFrame(hands, sampleTime)
+    },
+    [handleHandsFrame, screen],
+  )
   const vision = useVisionRuntime({
+    enableFace: screen === 'vision',
     targetColor,
-    onGestureFrame: mixer.handleGestureFrame,
+    onGestureFrame: ignorePrimaryGestureFrame,
+    onHandsFrame: handleVisionHands,
   })
+  const previousScreenRef = useRef(screen)
+  const previousCameraStatusRef = useRef(vision.status)
+
+  useEffect(() => {
+    const previousScreen = previousScreenRef.current
+    const previousCameraStatus = previousCameraStatusRef.current
+    previousScreenRef.current = screen
+    previousCameraStatusRef.current = vision.status
+
+    if (previousScreen === 'dj-room' && screen === 'vision') {
+      cancelDemoMix()
+      releaseGestureSession('left-dj-room')
+    } else if (
+      screen === 'dj-room' &&
+      previousCameraStatus !== vision.status &&
+      vision.status === 'idle'
+    ) {
+      releaseGestureSession('camera-stopped')
+    } else if (screen === 'dj-room' && vision.status === 'error') {
+      releaseGestureSession('camera-error')
+    }
+  }, [cancelDemoMix, releaseGestureSession, screen, vision.status])
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
+  }, [screen])
 
   return (
     <div className="app">
-      <audio ref={(element) => mixer.setAudioElement('a', element)} preload="metadata" />
-      <audio ref={(element) => mixer.setAudioElement('b', element)} preload="metadata" />
-      <AppHeader screen={screen} onScreenChange={setScreen} />
+      <audio ref={setDeckAAudioElement} preload="metadata" />
+      <audio ref={setDeckBAudioElement} preload="metadata" />
+      <AppHeader
+        screen={screen}
+        onScreenChange={setScreen}
+        navigationLocked={djNavigationLocked}
+      />
       <main id="main-content" className="app-main">
         {screen === 'vision' && (
-          <VisionScreen
+          <Suspense fallback={<output>Opening Vision…</output>}><VisionScreen
             vision={vision}
             targetColor={targetColor}
             onTargetColorChange={setTargetColor}
+          /></Suspense>
+        )}
+        {screen === 'dj-room' && (
+          <DjRoomScreen
+            vision={vision}
+            mixer={mixer}
+            replay={replay}
+            localCrate={localCrate}
+            onLocalCrateChange={setLocalCrate}
+            onNavigationLockChange={setDjNavigationLocked}
           />
         )}
-        {screen === 'dj-room' && <DjRoomScreen vision={vision} mixer={mixer} />}
       </main>
       <PrivacyFooter />
       <div className="sr-only" aria-live="polite">

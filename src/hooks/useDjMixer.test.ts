@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest'
+import { equalPowerCrossfade } from '../lib/djAudio'
 import {
+  appendWaveformSample,
+  bipolarFilterFrequencies,
+  bipolarFilterResonance,
   bpmFromTapTimes,
+  channelGainFromPercent,
   chooseSyncMaster,
-  equalPowerCrossfade,
-  estimateBpmFromSamples,
+  isGestureFrameEngaged,
   matchedTempoPercent,
   phraseTimeForIndex,
+  relativeGestureValue,
+  smoothBoundedControlValue,
   smoothControlValue,
   validateAudioFile,
 } from './useDjMixer'
@@ -28,18 +34,23 @@ describe('DJ mixer audio safeguards and math', () => {
   })
 
   it('calculates tempo matching within the safe playback range', () => {
-    expect(matchedTempoPercent(120, 126)).toBe(5)
+    expect(matchedTempoPercent(120, 126)).toBeCloseTo(5)
     expect(matchedTempoPercent(60, 120)).toBe(0)
-    expect(matchedTempoPercent(90, 170)).toBe(-5.6)
+    expect(matchedTempoPercent(90, 170)).toBeCloseTo(-5.5555555556)
     expect(matchedTempoPercent(70, 100)).toBeNull()
     expect(matchedTempoPercent(0, 120)).toBeNull()
+    expect(matchedTempoPercent(126, 120.123456)).toBeCloseTo((120.123456 / 126 - 1) * 100, 12)
+    expect(matchedTempoPercent(Infinity, 120)).toBeNull()
   })
 
-  it('uses the playing deck as the BPM Sync master and otherwise defaults to Deck A', () => {
-    expect(chooseSyncMaster(false, true)).toBe('b')
-    expect(chooseSyncMaster(true, false)).toBe('a')
-    expect(chooseSyncMaster(false, false)).toBe('a')
-    expect(chooseSyncMaster(true, true)).toBe('a')
+  it('uses the playing deck as the BPM Sync master and the audible deck when both play', () => {
+    expect(chooseSyncMaster(false, true, -100)).toBe('b')
+    expect(chooseSyncMaster(true, false, 100)).toBe('a')
+    expect(chooseSyncMaster(false, false, 100)).toBe('a')
+    expect(chooseSyncMaster(true, true, -1)).toBe('a')
+    expect(chooseSyncMaster(true, true, 0)).toBe('a')
+    expect(chooseSyncMaster(true, true, 1)).toBe('b')
+    expect(chooseSyncMaster(true, true, 100)).toBe('b')
   })
 
   it('smooths gesture values without overshooting the target', () => {
@@ -48,21 +59,67 @@ describe('DJ mixer audio safeguards and math', () => {
     expect(smoothControlValue(10, 20, 2)).toBe(20)
   })
 
+  it('clamps the hidden gesture accumulator so reversing from an end stop responds immediately', () => {
+    expect(smoothBoundedControlValue(140, 160, -100, 100, 0.5)).toBe(100)
+    expect(smoothBoundedControlValue(100, -100, -100, 100, 0.32)).toBe(36)
+    expect(smoothBoundedControlValue(-20, -40, 0, 100, 0.5)).toBe(0)
+  })
+
+  it('keeps the mixer locked until an intentional open-hand clutch is present', () => {
+    expect(
+      isGestureFrameEngaged({ detected: true, x: 0.9, y: 0.2, wristAngle: 0, openFingers: 0 }),
+    ).toBe(false)
+    expect(
+      isGestureFrameEngaged({ detected: true, x: 0.9, y: 0.2, wristAngle: 0, openFingers: 2 }),
+    ).toBe(false)
+    expect(
+      isGestureFrameEngaged(
+        { detected: true, x: 0.9, y: 0.2, wristAngle: 0, openFingers: 2 },
+        true,
+      ),
+    ).toBe(true)
+    expect(
+      isGestureFrameEngaged({ detected: false, x: 0.5, y: 0.5, wristAngle: 0, openFingers: 5 }),
+    ).toBe(false)
+  })
+
+  it('uses relative pickup so a newly seen hand cannot jump a control', () => {
+    expect(relativeGestureValue(0, 0.9, 0.9, 200)).toBe(0)
+    expect(relativeGestureValue(82, 0.5, 0.51, 120)).toBe(82)
+    expect(relativeGestureValue(0, 0.5, 0.75, 200)).toBeCloseTo(45)
+    expect(relativeGestureValue(82, 0.6, 0.3, 120)).toBeCloseTo(49)
+  })
+
+  it('uses a center-neutral bipolar DJ filter', () => {
+    expect(bipolarFilterFrequencies(50)).toEqual({ highpass: 20, lowpass: 20_000 })
+    expect(bipolarFilterFrequencies(0).highpass).toBe(20)
+    expect(bipolarFilterFrequencies(0).lowpass).toBeCloseTo(220)
+    expect(bipolarFilterFrequencies(100).highpass).toBeCloseTo(16_000)
+    expect(bipolarFilterFrequencies(100).lowpass).toBe(20_000)
+    expect(bipolarFilterFrequencies(40).lowpass).toBeLessThan(5_000)
+    expect(bipolarFilterFrequencies(60).highpass).toBeGreaterThan(150)
+    expect(bipolarFilterResonance(50)).toBeCloseTo(0.82)
+    expect(bipolarFilterResonance(0)).toBeCloseTo(2.1)
+    expect(bipolarFilterResonance(100)).toBeCloseTo(2.1)
+  })
+
+  it('uses a DJ-style channel fader taper with a true mute at zero', () => {
+    expect(channelGainFromPercent(0)).toBe(0)
+    expect(channelGainFromPercent(100)).toBe(1)
+    expect(channelGainFromPercent(82)).toBeGreaterThan(0.8)
+    expect(channelGainFromPercent(50)).toBeCloseTo(0.251, 2)
+    expect(channelGainFromPercent(25)).toBeLessThan(0.05)
+  })
+
+  it('builds a bounded live waveform history from real analyser levels', () => {
+    expect(appendWaveformSample([0, 12, 24], 36, 4)).toEqual([0, 12, 24, 36])
+    expect(appendWaveformSample([0, 12, 24, 36], 140, 4)).toEqual([12, 24, 36, 100])
+    expect(appendWaveformSample([12], 20, 0)).toEqual([])
+  })
+
   it('derives a stable BPM from manual taps', () => {
     expect(bpmFromTapTimes([0, 500, 1_000, 1_500])).toBe(120)
     expect(bpmFromTapTimes([0])).toBeNull()
-  })
-
-  it('detects a regular 120 BPM impulse train', () => {
-    const sampleRate = 44_100
-    const samples = new Float32Array(sampleRate * 10)
-    for (let beat = 0; beat < 20; beat += 1) {
-      const start = Math.floor(beat * sampleRate * 0.5)
-      for (let index = 0; index < 1_024; index += 1) {
-        samples[start + index] = 1 - index / 1_024
-      }
-    }
-    expect(estimateBpmFromSamples(samples, sampleRate)).toBe(120)
   })
 
   it('accepts supported local audio and rejects misleading files', () => {
