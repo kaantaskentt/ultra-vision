@@ -650,6 +650,7 @@ export function DjRoomScreen({
 
   const cameraBackdrop = vision.status === 'running' ? undefined : (
     <div className="uv-booth-idle" aria-hidden="true">
+      {step === 'camera' && <img className="uv-gesture-art" src="/images/gesture-hand.png" alt="" />}
       <div className="uv-turntables">
         <span className="uv-platter" data-playing={decks.a.playing}><i /></span>
         <span className="uv-platter" data-playing={decks.b.playing}><i /></span>
