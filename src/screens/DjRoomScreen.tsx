@@ -54,7 +54,6 @@ import {
   type LocalCrateTrack,
 } from '../lib/localCrate'
 import { isPointingHand } from '../lib/vision'
-import { mapSeatedPointerToStage } from '../lib/seatedPointer'
 
 const TrackLibrary = lazy(() => import('../components/TrackLibrary'))
 const MusicStudio = lazy(() => import('../components/MusicStudio'))
@@ -82,6 +81,7 @@ const AIR_TARGET_LABELS: Record<AirTargetId, string> = {
   'fx-flanger': 'Flanger',
   'fx-echo': 'Echo',
   'fx-delay': 'Delay',
+  'fx-reset': 'Reset FX',
 }
 
 const EFFECTS: DjEffect[] = ['phaser', 'flanger', 'echo', 'delay']
@@ -264,6 +264,7 @@ export function DjRoomScreen({
     togglePerformanceControl,
     togglePlayback,
     toggleEffect,
+    resetEffect,
   } = mixer
   const previousReplayArtifact = useRef(replay.artifact)
   const [recordingStartedAt, setRecordingStartedAt] = useState<number | null>(null)
@@ -311,16 +312,19 @@ export function DjRoomScreen({
       ? { left: stableHands.right, right: stableHands.left }
       : stableHands
   ), [mixer.performanceHandsSwapped, stableHands])
+  const cameraInset = cameraGeometry && vision.status === 'running'
+    ? Math.max(0, mapCameraPointToStage(0, 0, cameraGeometry).x) * 100
+    : 0
   const airPointers = useMemo(() => ({
     left: performanceHands.left && cameraGeometry
-      ? (isPointingHand(performanceHands.left) ? mapSeatedPointerToStage : mapCameraPointToStage)(
+      ? mapCameraPointToStage(
           performanceHands.left.pointerX ?? performanceHands.left.x,
           performanceHands.left.pointerY ?? performanceHands.left.y,
           cameraGeometry,
         )
       : null,
     right: performanceHands.right && cameraGeometry
-      ? (isPointingHand(performanceHands.right) ? mapSeatedPointerToStage : mapCameraPointToStage)(
+      ? mapCameraPointToStage(
           performanceHands.right.pointerX ?? performanceHands.right.x,
           performanceHands.right.pointerY ?? performanceHands.right.y,
           cameraGeometry,
@@ -477,7 +481,7 @@ export function DjRoomScreen({
       resizeObserver?.disconnect()
       window.removeEventListener('resize', updateBounds)
     }
-  }, [step, vision.status])
+  }, [cameraInset, step, vision.status])
 
   const cueDeck = useCallback((id: DeckId) => {
     if (!decks[id].loaded) return
@@ -496,11 +500,13 @@ export function DjRoomScreen({
     else if (target === 'play-b') playDeck('b')
     else if (target === 'volume') togglePerformanceControl('volume')
     else if (target === 'filter') togglePerformanceControl('filter')
+    else if (target === 'fx-reset') resetEffect(mixer.activeDeck)
     else if (target.startsWith('fx-')) void toggleEffect(mixer.activeDeck, target.slice(3) as DjEffect)
   }, [
     cueDeck,
     playDeck,
     toggleEffect,
+    resetEffect,
     mixer.activeDeck,
     togglePerformanceControl,
   ])
@@ -739,6 +745,7 @@ export function DjRoomScreen({
         <div
           ref={cameraShellRef}
           className="uv-camera-shell"
+          style={{ '--camera-side-inset': `${cameraInset}%` } as CSSProperties}
           data-camera-entry={cameraCheckPending ? (cameraCheckConfirmed ? 'confirmed' : 'open') : undefined}
           aria-hidden={step === 'tracks' ? 'true' : undefined}
         >
@@ -775,7 +782,7 @@ export function DjRoomScreen({
               </>
             ) : step === 'perform' && vision.status === 'running' ? (
               <div className="uv-live-readout">
-                <span><Hand aria-hidden="true" /> {anyPointing ? 'Small movements aim the cursor · hold to select' : mixer.gestureStatus}</span>
+                <span><Hand aria-hidden="true" /> {anyPointing ? 'Point at a control and hold' : mixer.gestureStatus}</span>
                 <strong>
                   {performanceHands.left ? 'LEFT DETECTED' : 'LEFT WAITING'} · {' '}
                   {performanceHands.right ? 'RIGHT DETECTED' : 'RIGHT WAITING'}
@@ -886,7 +893,11 @@ export function DjRoomScreen({
                 </div>
               </div>
               <div className={`uv-fx-bank ${vision.status === 'running' ? 'camera-live' : ''}`} aria-label={`Deck ${mixer.activeDeck.toUpperCase()} effects`}>
-                <div className="uv-fx-heading"><span>FX / {mixer.activeDeck.toUpperCase()}</span><small>Point + hold</small></div>
+                <div className="uv-fx-heading"><span>FX / {mixer.activeDeck.toUpperCase()}</span><button type="button" data-air-target="fx-reset"
+                  aria-label={`Reset Deck ${mixer.activeDeck.toUpperCase()} FX`}
+                  disabled={!mixer.decks[mixer.activeDeck].loaded || mixer.effects[mixer.activeDeck].pending}
+                  style={{ '--fx-dwell': `${Math.max(...AIR_HAND_SLOTS.map((slot) => airDwells[slot].target === 'fx-reset' ? airDwells[slot].progress : 0)) * 100}%` } as CSSProperties}
+                  onClick={() => resetEffect(mixer.activeDeck)}>Reset FX</button></div>
                 <div className="uv-fx-buttons">
                   {EFFECTS.map((effect) => {
                     const target = `fx-${effect}` as AirTargetId
@@ -908,7 +919,7 @@ export function DjRoomScreen({
               {AIR_HAND_SLOTS.map((slot) => {
                 const hand = performanceHands[slot]
                 const pointer = airPointers[slot]
-                if (!hand || !pointer?.visible || vision.status !== 'running') return null
+                if (!isPointingHand(hand) || !pointer?.visible || vision.status !== 'running') return null
                 return (
                   <span
                     key={slot}

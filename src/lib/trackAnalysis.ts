@@ -262,7 +262,7 @@ export function analyzeTrackPcm(
 
   return {
     durationSeconds,
-    overview: buildTrackOverview(samples, options.overviewBuckets),
+    overview: buildTrackOverview(samples, options.overviewBuckets ?? Math.max(DEFAULT_TRACK_OVERVIEW_BUCKETS, Math.ceil(durationSeconds * 20))),
     ...tempo,
     ...grid,
   }

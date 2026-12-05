@@ -876,6 +876,12 @@ export function useDjMixer() {
     effectsRef.current[id]?.set(effectsStateRef.current[id].selected, bounded, deck.bpm ? deck.bpm * (1 + deck.tempo / 100) : null)
   }, [patchEffect])
 
+  const resetEffect = useCallback((id: DeckId) => {
+    if (effectsStateRef.current[id].pending) return
+    effectsRef.current[id]?.set(null, 35, null)
+    patchEffect(id, { selected: null, amount: 35, error: null })
+  }, [patchEffect])
+
   const toggleEffect = useCallback(async (id: DeckId, effect: DjEffect) => {
     if (!decksRef.current[id].loaded || effectsStateRef.current[id].pending) return
     const generation = captureGenerationRef.current
@@ -2762,6 +2768,7 @@ export function useDjMixer() {
     decks,
     effects,
     toggleEffect,
+    resetEffect,
     setEffectAmount,
     crossfader,
     activeDeck,
