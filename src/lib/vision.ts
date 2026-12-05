@@ -161,7 +161,7 @@ function jointAngle(a: NormalizedLandmark, b: NormalizedLandmark, c: NormalizedL
   return Math.acos(Math.max(-1, Math.min(1, dot / Math.max(magnitude, 0.00001)))) * (180 / Math.PI)
 }
 
-export function countRaisedFingers(landmarks: NormalizedLandmark[], handedness: string) {
+export function countRaisedFingers(landmarks: NormalizedLandmark[], aspectRatio = 1) {
   const wrist = landmarks[0]
   const palmScale = Math.max(distance(wrist, landmarks[9]), 0.04)
   const raised = {} as FingerState
@@ -187,11 +187,16 @@ export function countRaisedFingers(landmarks: NormalizedLandmark[], handedness: 
   const thumbMcp = landmarks[thumb.mcp]
   const thumbRadial = distance(wrist, thumbTip) > distance(wrist, thumbIp) + palmScale * 0.1
   const thumbStraight = jointAngle(thumbMcp, thumbIp, thumbTip) > 126
-  const thumbSide =
-    handedness === 'Left'
-      ? thumbTip.x > thumbIp.x + palmScale * 0.06
-      : thumbTip.x < thumbIp.x - palmScale * 0.06
-  raised.thumb = (thumbRadial && thumbStraight) || (thumbRadial && thumbSide)
+  // A tucked thumb can still be straight and farther from the wrist than its IP.
+  // Measure how far the tip clears the index knuckle along the palm's own axis.
+  const indexBase = landmarks[5]
+  const pinkyBase = landmarks[17]
+  const palmX = (indexBase.x - pinkyBase.x) * aspectRatio
+  const palmY = indexBase.y - pinkyBase.y
+  const widthSquared = palmX * palmX + palmY * palmY
+  const outward = (thumbTip.x - indexBase.x) * aspectRatio * palmX +
+    (thumbTip.y - indexBase.y) * palmY
+  raised.thumb = thumbRadial && thumbStraight && widthSquared > 0 && outward > widthSquared * 0.12
 
   return { count: Object.values(raised).filter(Boolean).length, raised }
 }
@@ -203,7 +208,7 @@ export function isPointingHand(hand: HandSummary | null) {
 export function summarizeHands(result: HandLandmarkerResult, aspectRatio = 1): HandSummary[] {
   return result.landmarks.map((landmarks, index) => {
     const label = result.handedness[index]?.[0]?.categoryName ?? `Hand ${index + 1}`
-    const fingers = countRaisedFingers(landmarks, label)
+    const fingers = countRaisedFingers(landmarks, aspectRatio)
     const wrist = landmarks[0]
     const middle = landmarks[9]
     const indexTip = landmarks[8]
