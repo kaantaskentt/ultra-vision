@@ -87,3 +87,14 @@ describe('camera cover geometry', () => {
     })).toEqual({ x: 0.5, y: 0.5, visible: false })
   })
 })
+
+
+it('keeps all four camera corners visible in a contained laptop view', () => {
+  const geometry = { sourceWidth: 1280, sourceHeight: 720, stageWidth: 1200, stageHeight: 320, objectPositionX: .5, objectPositionY: .5, fit: 'contain' as const }
+  for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+    expect(mapCameraPointToStage(x, y, geometry).visible).toBe(true)
+  }
+  const middle = mapCameraPointToStage(.5, .5, geometry)
+  expect(middle.x).toBeCloseTo(.5)
+  expect(middle.y).toBeCloseTo(.5)
+})

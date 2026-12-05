@@ -154,6 +154,7 @@ describe('camera error recovery messages', () => {
       "Browser security settings blocked the camera. Check this site's permission, then try again.",
     ],
     ['NotSupportedError', 'Camera access is not supported in this browser.'],
+    ['TimeoutError', 'The camera connected, but its video did not start. Retry the camera or continue without it.'],
   ])('maps %s to an actionable recovery message', (name, message) => {
     expect(cameraErrorMessage(new DOMException('Camera failed.', name), true)).toBe(message)
   })
@@ -352,6 +353,30 @@ describe('vision runtime camera lifecycle integration', () => {
     ])
   })
 
+  it('prefers native CPU inference when WebGL reports a software renderer', async () => {
+    const loseContext = vi.fn()
+    vi.stubGlobal('WebGL2RenderingContext', class {})
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      getExtension: (key: string) => key === 'WEBGL_debug_renderer_info'
+        ? { UNMASKED_RENDERER_WEBGL: 37_446 }
+        : { loseContext },
+      getParameter: () => 'ANGLE (Google, SwiftShader driver)',
+    } as unknown as WebGL2RenderingContext)
+    try {
+      await act(async () => {
+        runtime.setVideoElement(createVideo())
+        runtime.setCanvasElement(createCanvas().canvas)
+        await runtime.start()
+      })
+      expect(runtime.status).toBe('running')
+      expect(mediaPipe.createHandLandmarker).toHaveBeenCalledOnce()
+      expect(mediaPipe.createHandLandmarker.mock.calls[0][1].baseOptions.delegate).toBe('CPU')
+      expect(loseContext).toHaveBeenCalledOnce()
+    } finally {
+      getContext.mockRestore()
+    }
+  })
+
   it('keeps tracking when a fresh video timestamp arrives after a slow frame', async () => {
     const video = createVideo()
     const { canvas } = createCanvas()
@@ -392,6 +417,145 @@ describe('vision runtime camera lifecycle integration', () => {
     expect(onGestureFrame).toHaveBeenLastCalledWith(expect.objectContaining({ detected: true }))
   })
 
+  it('allows a replacement view to attach before judging its camera frames', async () => {
+    const video = createVideo()
+    await act(async () => {
+      runtime.setVideoElement(video)
+      runtime.setCanvasElement(createCanvas().canvas)
+      await runtime.start()
+    })
+    const replacement = createVideo(0)
+    Object.defineProperty(replacement, 'readyState', { configurable: true, value: 0 })
+    await act(async () => {
+      vi.advanceTimersByTime(900)
+      runtime.setVideoElement(replacement)
+      runtime.setCanvasElement(createCanvas().canvas)
+      vi.advanceTimersByTime(200)
+      const frame = animationFrames.entries().next().value!
+      animationFrames.delete(frame[0])
+      frame[1](performance.now())
+    })
+    expect(runtime.status).toBe('running')
+    Object.defineProperty(replacement, 'readyState', { value: HTMLMediaElement.HAVE_ENOUGH_DATA })
+    await act(async () => {
+      vi.advanceTimersByTime(100)
+      const frame = animationFrames.entries().next().value!
+      animationFrames.delete(frame[0])
+      frame[1](performance.now())
+    })
+    expect(runtime.status).toBe('running')
+    expect(streams[0].track.stop).not.toHaveBeenCalled()
+  })
+
+  it('does not count synchronous inference work as a frozen camera', async () => {
+    const video = createVideo()
+    const result = mediaPipe.detectHand.getMockImplementation()!()
+    mediaPipe.detectHand.mockImplementationOnce(() => {
+      vi.advanceTimersByTime(1_200)
+      return result
+    })
+    await act(async () => {
+      runtime.setVideoElement(video)
+      runtime.setCanvasElement(createCanvas().canvas)
+      await runtime.start()
+      vi.advanceTimersByTime(20)
+      const frame = animationFrames.entries().next().value!
+      animationFrames.delete(frame[0])
+      frame[1](performance.now())
+    })
+    expect(runtime.status).toBe('running')
+    expect(streams[0].track.stop).not.toHaveBeenCalled()
+    await act(async () => {
+      vi.advanceTimersByTime(1_000)
+      const frame = animationFrames.entries().next().value!
+      animationFrames.delete(frame[0])
+      frame[1](performance.now())
+    })
+    expect(runtime.status).toBe('error')
+    expect(streams[0].track.stop).toHaveBeenCalledOnce()
+  })
+
+  it('leaves an input and rendering window after slow synchronous inference', async () => {
+    const video = createVideo()
+    const result = mediaPipe.detectHand.getMockImplementation()!()
+    mediaPipe.detectHand.mockImplementationOnce(() => {
+      vi.advanceTimersByTime(120)
+      return result
+    })
+    await act(async () => {
+      runtime.setVideoElement(video)
+      runtime.setCanvasElement(createCanvas().canvas)
+      await runtime.start()
+    })
+    await act(async () => {
+      video.currentTime += 1 / 30
+      vi.advanceTimersByTime(30)
+      const frame = animationFrames.entries().next().value!
+      animationFrames.delete(frame[0])
+      frame[1](performance.now())
+    })
+    expect(mediaPipe.detectHand).toHaveBeenCalledOnce()
+    await act(async () => {
+      video.currentTime += 1 / 30
+      vi.advanceTimersByTime(31)
+      const frame = animationFrames.entries().next().value!
+      animationFrames.delete(frame[0])
+      frame[1](performance.now())
+    })
+    expect(mediaPipe.detectHand).toHaveBeenCalledTimes(2)
+    expect(runtime.status).toBe('running')
+  })
+
+  it('processes a fresh frame just after the inference cap opens', async () => {
+    const video = createVideo()
+    await act(async () => {
+      runtime.setVideoElement(video)
+      runtime.setCanvasElement(createCanvas().canvas)
+      await runtime.start()
+    })
+
+    async function presentAfter(milliseconds: number) {
+      await act(async () => {
+        vi.advanceTimersByTime(milliseconds)
+        const next = animationFrames.entries().next().value!
+        animationFrames.delete(next[0])
+        next[1](performance.now())
+      })
+    }
+    video.currentTime += 1 / 30
+    await presentAfter(32)
+    expect(mediaPipe.detectHand).toHaveBeenCalledOnce()
+    await presentAfter(2)
+    expect(mediaPipe.detectHand).toHaveBeenCalledTimes(2)
+  })
+
+  it('releases stale control after a browser pause and resumes when video advances', async () => {
+    const video = createVideo()
+    await act(async () => {
+      runtime.setVideoElement(video)
+      runtime.setCanvasElement(createCanvas().canvas)
+      await runtime.start()
+      vi.advanceTimersByTime(2_000)
+      const frame = animationFrames.entries().next().value!
+      animationFrames.delete(frame[0])
+      frame[1](performance.now())
+    })
+    expect(runtime.status).toBe('running')
+    expect(streams[0].track.stop).not.toHaveBeenCalled()
+    expect(onGestureFrame).toHaveBeenLastCalledWith(expect.objectContaining({ detected: false }))
+    expect(runtime.analysis.hands).toEqual([])
+
+    await act(async () => {
+      video.currentTime += 1 / 30
+      vi.advanceTimersByTime(34)
+      const frame = animationFrames.entries().next().value!
+      animationFrames.delete(frame[0])
+      frame[1](performance.now())
+    })
+    expect(runtime.status).toBe('running')
+    expect(onGestureFrame).toHaveBeenLastCalledWith(expect.objectContaining({ detected: true }))
+  })
+
   it('caps inference across the stall window, observes faster timestamps, then releases a freeze once', async () => {
     const video = createVideo()
     const { canvas } = createCanvas()
@@ -423,13 +587,12 @@ describe('vision runtime camera lifecycle integration', () => {
     const gestureCallsBeforeFreeze = vi.mocked(onGestureFrame).mock.calls.length
 
     await act(async () => {
-      vi.advanceTimersByTime(1_100)
-      const frozenFrame = animationFrames.entries().next().value as
-        | [number, FrameRequestCallback]
-        | undefined
-      if (!frozenFrame) throw new Error('The running camera should request another frame.')
-      animationFrames.delete(frozenFrame[0])
-      frozenFrame[1](performance.now())
+      for (let index = 0; index < 2; index += 1) {
+        vi.advanceTimersByTime(550)
+        const frozenFrame = animationFrames.entries().next().value!
+        animationFrames.delete(frozenFrame[0])
+        frozenFrame[1](performance.now())
+      }
     })
 
     expect(runtime.status).toBe('error')
@@ -478,13 +641,12 @@ describe('vision runtime camera lifecycle integration', () => {
     const gestureCallsAfterStart = vi.mocked(onGestureFrame).mock.calls.length
 
     await act(async () => {
-      vi.advanceTimersByTime(2_000)
-      const frozenFrame = animationFrames.entries().next().value as
-        | [number, FrameRequestCallback]
-        | undefined
-      if (!frozenFrame) throw new Error('The running camera should request another frame.')
-      animationFrames.delete(frozenFrame[0])
-      frozenFrame[1](performance.now())
+      for (let index = 0; index < 2; index += 1) {
+        vi.advanceTimersByTime(500)
+        const frozenFrame = animationFrames.entries().next().value!
+        animationFrames.delete(frozenFrame[0])
+        frozenFrame[1](performance.now())
+      }
     })
 
     expect(runtime.status).toBe('error')
@@ -514,7 +676,7 @@ describe('vision runtime camera lifecycle integration', () => {
     expect(onGestureFrame).toHaveBeenLastCalledWith(expect.objectContaining({ detected: true }))
   })
 
-  it('recovers onto the newly mounted camera view when the old play request aborts during startup', async () => {
+  it('recovers onto a new camera view even when the old play request never settles', async () => {
     const pendingPlay = createDeferred()
     const videoA = createVideo()
     const videoB = createVideo()
@@ -536,7 +698,6 @@ describe('vision runtime camera lifecycle integration', () => {
       runtime.setCanvasElement(null)
       runtime.setVideoElement(videoB)
       runtime.setCanvasElement(canvasB.canvas)
-      pendingPlay.reject(new DOMException('Playback was interrupted.', 'AbortError'))
       await startPromise
     })
 
@@ -547,6 +708,82 @@ describe('vision runtime camera lifecycle integration', () => {
     expect(videoB.srcObject).toBe(streams[0].stream)
     expect(videoB.play).toHaveBeenCalled()
     expect(mediaPipe.drawingContexts).toEqual([canvasB.context])
+  })
+
+  it('times out stalled playback, releases the stream, and allows a fresh retry', async () => {
+    const pendingPlay = createDeferred()
+    const video = createVideo()
+    video.play = vi.fn(() => pendingPlay.promise)
+    let startPromise!: Promise<void>
+    await act(async () => {
+      runtime.setVideoElement(video)
+      runtime.setCanvasElement(createCanvas().canvas)
+      startPromise = runtime.start()
+      for (let index = 0; index < 6; index += 1) await Promise.resolve()
+    })
+    expect(runtime.message).toBe('Camera connected · waiting for video to start…')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000)
+      await startPromise
+    })
+    expect(runtime.status).toBe('error')
+    expect(runtime.message).toContain('video did not start')
+    expect(streams[0].track.stop).toHaveBeenCalledTimes(1)
+    expect(video.srcObject).toBeNull()
+    expect(animationFrames.size).toBe(0)
+
+    await act(async () => {
+      pendingPlay.resolve()
+      await Promise.resolve()
+    })
+    expect(runtime.status).toBe('error')
+    video.play = vi.fn(() => Promise.resolve())
+    await act(async () => runtime.start())
+    expect(runtime.status).toBe('running')
+    expect(video.srcObject).toBe(streams[1].stream)
+  })
+
+  it('immediately cancels stalled playback without waiting for the browser play promise', async () => {
+    const video = createVideo()
+    video.play = vi.fn(() => new Promise<void>(() => {}))
+    let startPromise!: Promise<void>
+    await act(async () => {
+      runtime.setVideoElement(video)
+      startPromise = runtime.start()
+      for (let index = 0; index < 6; index += 1) await Promise.resolve()
+    })
+    expect(video.play).toHaveBeenCalledOnce()
+    await act(async () => {
+      runtime.stop()
+      await startPromise
+    })
+    expect(runtime.status).toBe('idle')
+    expect(streams[0].track.stop).toHaveBeenCalledTimes(1)
+    expect(video.srcObject).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+    await act(async () => vi.advanceTimersByTime(15_000))
+    expect(runtime.status).toBe('idle')
+  })
+
+  it('does not time out the permission prompt and releases a stream granted after cancellation', async () => {
+    let resolvePermission!: (stream: MediaStream) => void
+    getUserMedia.mockReturnValueOnce(new Promise<MediaStream>((resolve) => { resolvePermission = resolve }))
+    let startPromise!: Promise<void>
+    await act(async () => {
+      runtime.setVideoElement(createVideo())
+      startPromise = runtime.start()
+      for (let index = 0; index < 6; index += 1) await Promise.resolve()
+      await vi.advanceTimersByTimeAsync(20_000)
+    })
+    expect(runtime.status).toBe('loading')
+    expect(runtime.message).toContain('requesting camera permission')
+    await act(async () => {
+      runtime.stop()
+      resolvePermission(streams[0].stream)
+      await startPromise
+    })
+    expect(runtime.status).toBe('idle')
+    expect(streams[0].track.stop).toHaveBeenCalledTimes(1)
   })
 
   it('stops the owned stream when playback fails on the current running view', async () => {

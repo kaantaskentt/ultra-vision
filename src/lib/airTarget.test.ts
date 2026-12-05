@@ -7,6 +7,17 @@ import {
 } from './airTarget'
 
 describe('air performance targets', () => {
+  it('lets either pointing hand select an effect exactly once per dwell', () => {
+    const bounds = { 'fx-echo': { left: .2, right: .4, top: .2, bottom: .4 } } as const
+    for (const slot of ['left', 'right'] as const) {
+      const target = airTargetAtBounds(.3, .3, bounds, slot)
+      expect(target).toBe('fx-echo')
+      const started = transitionAirDwell(createAirDwellState(), { enabled: true, target, now: 0 })
+      const fired = transitionAirDwell(started.state, { enabled: true, target, now: AIR_TARGET_DWELL_MS })
+      expect(fired.activate).toBe('fx-echo')
+      expect(transitionAirDwell(fired.state, { enabled: true, target, now: AIR_TARGET_DWELL_MS * 2 }).activate).toBeNull()
+    }
+  })
   const mobileBounds = {
     'cue-a': { left: 0.02, top: 0.16, right: 0.22, bottom: 0.44 },
     'play-a': { left: 0.02, top: 0.46, right: 0.22, bottom: 0.74 },

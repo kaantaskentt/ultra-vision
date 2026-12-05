@@ -9,9 +9,9 @@ export default defineConfig({
   },
   test: {
     exclude: [...configDefaults.exclude, 'e2e/**'],
-    // Audio-generation tests are intentionally CPU-heavy. Capping workers keeps
-    // them from starving the interaction suites on contributor laptops and CI.
-    maxWorkers: 4,
+    // Audio generation and model fixtures are CPU/memory-heavy. Run them in one
+    // worker so they do not starve interaction tests on contributor laptops.
+    maxWorkers: 1,
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],

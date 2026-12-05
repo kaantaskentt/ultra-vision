@@ -5,7 +5,6 @@ import {
   Hand,
   Image as ImageIcon,
   Layers3,
-  LockKeyhole,
   Move,
   ScanFace,
   Upload,
@@ -88,7 +87,7 @@ function PixelStudio({ vision }: { vision: ReturnType<typeof useVisionRuntime> }
   const [sourceName, setSourceName] = useState('No image selected')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(
-    'Transparent local pixel studies—not segmentation or depth models.',
+    'Upload an image or capture a frame to get started.',
   )
   const objectUrlRef = useRef<string | null>(null)
   const studyRequestRef = useRef(0)
@@ -253,11 +252,6 @@ function PixelStudio({ vision }: { vision: ReturnType<typeof useVisionRuntime> }
             <strong>Luminance map</strong>
             <small>Map brightness into a near/far-style palette.</small>
           </button>
-          <div className="honesty-card">
-            <LockKeyhole aria-hidden="true" />
-            <strong>Honest runtime</strong>
-            <p>No cloud upload and no neural-model claim. Every preview runs in this tab.</p>
-          </div>
         </aside>
 
         <div className="pixel-workspace">
@@ -338,8 +332,7 @@ function DetectionInspector({ analysis }: { analysis: VisionAnalysis }) {
     <aside className="inspector-card">
       <div className="panel-heading">
         <div>
-          <span>Live detections</span>
-          <strong>What the camera sees</strong>
+          <strong>Live detections</strong>
         </div>
         <span className="fps-chip">{analysis.fps ? `${analysis.fps} FPS` : 'Idle'}</span>
       </div>
@@ -475,10 +468,11 @@ export function VisionScreen({
       <section className="vision-layout">
         <CameraStage
           status={vision.status}
+          fit="contain"
           message={vision.message}
           setVideoElement={vision.setVideoElement}
           setCanvasElement={vision.setCanvasElement}
-          overlay={
+          overlay={vision.status === 'running' ? (
             <div className="stage-summary">
               <span>
                 <Hand aria-hidden="true" />
@@ -491,7 +485,7 @@ export function VisionScreen({
                 {vision.analysis.faceCount ? vision.analysis.faceLabel : 'Find a face'}
               </span>
             </div>
-          }
+          ) : undefined}
         />
         <DetectionInspector analysis={vision.analysis} />
       </section>

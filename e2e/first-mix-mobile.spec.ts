@@ -9,9 +9,8 @@ async function expectNoHorizontalOverflow(page: Page) {
 }
 
 async function openDemoPerformance(page: Page) {
-  await page.getByRole('button', { name: 'Use demo instead' }).click()
-  await expect(page.getByRole('heading', { name: 'Load your tracks' })).toBeVisible()
-  await page.getByRole('button', { name: 'Start performance' }).click()
+  await page.getByRole('button', { name: 'Try demo now' }).click()
+  await expect(page.getByRole('region', { name: 'Deck A waveform' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Deck A waveform' })).toBeVisible()
 }
 
@@ -41,7 +40,7 @@ test('mobile camera-first performance stays usable without zooming out', async (
   }
 
   const targets = page.locator('.uv-performance-target')
-  await expect(targets).toHaveCount(8)
+  await expect(targets).toHaveCount(6)
   for (let index = 0; index < await targets.count(); index += 1) {
     const box = await targets.nth(index).boundingBox()
     expect(box, `performance target ${index + 1} should have a layout box`).not.toBeNull()
@@ -65,6 +64,27 @@ test('mobile camera-first performance stays usable without zooming out', async (
     paused: (audio as HTMLAudioElement).paused,
     currentTime: (audio as HTMLAudioElement).currentTime,
   }))).toEqual({ paused: true, currentTime: 0 })
+})
+
+test('mobile hand check keeps the preview in view and lets you cancel', async ({ page }, testInfo) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('console', (message) => {
+    if (message.type() === 'error' && !message.text().startsWith('INFO: Created TensorFlow Lite')) {
+      errors.push(message.text())
+    }
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Allow camera' }).click()
+  await expect(page.getByRole('heading', { name: 'Raise both hands' })).toBeVisible()
+  await expect(page.getByText('0 of 2 hands detected')).toBeInViewport()
+  await expect(page.getByRole('button', { name: 'Continue without camera' })).toBeInViewport()
+  await expectNoHorizontalOverflow(page)
+  await page.screenshot({ path: testInfo.outputPath('dj-hand-check-390.png') })
+  await page.getByRole('button', { name: 'Cancel camera' }).click()
+  await expect(page.getByRole('heading', { name: 'Your browser. Your DJ booth.' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Allow camera' })).toBeVisible()
+  expect(errors).toEqual([])
 })
 
 test('performance controls reflow at 320 CSS pixels', async ({ page }) => {

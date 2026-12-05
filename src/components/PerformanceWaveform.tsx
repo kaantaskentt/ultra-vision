@@ -6,6 +6,9 @@ type PerformanceWaveformProps = {
   deckId: DeckId
   deck: DeckState
   onSeek: (time: number) => void
+  onSetCue: () => void
+  onToggleLoop: () => void
+  getPlaybackTime?: () => number
 }
 
 const COLORS: Record<DeckId, { primary: string; soft: string }> = {
@@ -55,6 +58,11 @@ function drawWaveform(
   const colors = COLORS[deckId]
   const overview = deck.overview.length ? deck.overview : deck.waveform.map((value) => value / 100)
 
+  if (deck.beatLoop && deck.duration > 0) {
+    const { start, end } = deck.beatLoop
+    context.fillStyle = '#68bddd35'
+    context.fillRect(start / deck.duration * cssWidth, 0, (end - start) / deck.duration * cssWidth, cssHeight)
+  }
   context.strokeStyle = 'rgba(158, 179, 207, 0.12)'
   context.lineWidth = 1
   for (let line = 1; line < 4; line += 1) {
@@ -90,6 +98,10 @@ function drawWaveform(
     context.fillRect(x, centerY - heightValue, Math.max(1, barWidth * 0.72), heightValue * 2)
   })
 
+  if (deck.cuePoint !== null && deck.duration > 0) {
+    context.fillStyle = '#ffe5a4'
+    context.fillRect(deck.cuePoint / deck.duration * cssWidth, 0, 2, cssHeight)
+  }
   const playheadX = progress * cssWidth
   context.strokeStyle = '#f7fbff'
   context.shadowColor = colors.primary
@@ -102,24 +114,60 @@ function drawWaveform(
   context.restore()
 }
 
-export function PerformanceWaveform({ deckId, deck, onSeek }: PerformanceWaveformProps) {
+export function PerformanceWaveform({ deckId, deck, onSeek, onSetCue, onToggleLoop, getPlaybackTime }: PerformanceWaveformProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const displayDeck = useMemo(() => withDemoTempoGrid(deck), [deck])
+  const { beats, bars, sourceKind, bpm, duration, authoredBarOffsetSeconds } = deck
+  const grid = useMemo(() => withDemoTempoGrid({ beats, bars, sourceKind, bpm, duration, authoredBarOffsetSeconds }), [beats, bars, sourceKind, bpm, duration, authoredBarOffsetSeconds])
+  const displayDeck = { ...deck, beats: grid.beats, bars: grid.bars }
+  const drawingRef = useRef({ deck: displayDeck, getPlaybackTime })
+  drawingRef.current = { deck: displayDeck, getPlaybackTime }
   const displayBpm = effectiveDeckBpm(deck)
+  const label = `Deck ${deckId.toUpperCase()}`
 
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const draw = () => drawWaveform(canvas, deckId, displayDeck)
+    let frame: number | null = null
+    let lastDraw = -Infinity
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+    const draw = () => {
+      const current = drawingRef.current
+      drawWaveform(canvas, deckId, {
+        ...current.deck,
+        currentTime: current.getPlaybackTime?.() ?? current.deck.currentTime,
+      })
+    }
+    const tick = (now: number) => {
+      if (document.hidden) { frame = null; return }
+      if (now - lastDraw >= (reducedMotion ? 100 : 1000 / 30)) {
+        lastDraw = now
+        draw()
+      }
+      frame = requestAnimationFrame(tick)
+    }
+    const visibilityChanged = () => {
+      if (frame !== null) cancelAnimationFrame(frame)
+      frame = null
+      if (!document.hidden && drawingRef.current.deck.playing) frame = requestAnimationFrame(tick)
+    }
     draw()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(draw)
-    observer.observe(canvas)
-    return () => observer.disconnect()
-  }, [deckId, displayDeck])
+    if (deck.playing) frame = requestAnimationFrame(tick)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(draw)
+    observer?.observe(canvas)
+    document.addEventListener('visibilitychange', visibilityChanged)
+    return () => {
+      if (frame !== null) cancelAnimationFrame(frame)
+      observer?.disconnect()
+      document.removeEventListener('visibilitychange', visibilityChanged)
+    }
+  }, [deckId, deck.playing, deck.overview, grid.beats, deck.duration])
+
+  useEffect(() => {
+    if (!deck.playing && canvasRef.current) drawWaveform(canvasRef.current, deckId, drawingRef.current.deck)
+  }, [deck.cuePoint, deck.beatLoop, deck.currentTime, deck.playing, deckId])
 
   return (
-    <section className={`uv-waveform uv-waveform-${deckId}`} aria-label={`Deck ${deckId.toUpperCase()} waveform`}>
+    <section className={`uv-waveform uv-waveform-${deckId}`} aria-label={`${label} waveform`}>
       <div className="uv-waveform-meta">
         <span className="uv-deck-id">{deckId.toUpperCase()}</span>
         <div>
@@ -130,20 +178,38 @@ export function PerformanceWaveform({ deckId, deck, onSeek }: PerformanceWavefor
               : deck.bpmStatus}
           </span>
         </div>
-        <time>{formatTime(deck.currentTime)} / {formatTime(deck.duration)}</time>
+        <div className="uv-waveform-signal">
+          <meter aria-label={`${label} post-fader signal`} min={0} max={100} value={deck.audioLevel} />
+          <time>{formatTime(deck.currentTime)} / {formatTime(deck.duration)}</time>
+        </div>
+        <div className="uv-deck-edit">
+          <button type="button" onClick={onSetCue} disabled={!deck.loaded || !deck.duration}
+            aria-label={`Set cue for ${label}`}
+            title={deck.cuePoint === null ? 'Set cue at the playhead' : `Replace cue at ${formatTime(deck.cuePoint)}`}>
+            Set cue
+          </button>
+          <button type="button" onClick={onToggleLoop} disabled={!deck.loaded || !deck.duration || deck.loopPending}
+            aria-label={`4-beat loop for ${label}`} aria-pressed={Boolean(deck.beatLoop)}>
+            {deck.loopPending ? 'Working…' : '4 beats'}
+          </button>
+        </div>
       </div>
-      <button
-        type="button"
-        className="uv-waveform-canvas"
-        disabled={!deck.loaded || deck.duration <= 0}
-        onClick={(event) => {
-          const rect = event.currentTarget.getBoundingClientRect()
-          onSeek(((event.clientX - rect.left) / Math.max(rect.width, 1)) * deck.duration)
-        }}
-        aria-label={`Seek Deck ${deckId.toUpperCase()}`}
-      >
+      <div className="uv-waveform-canvas">
         <canvas ref={canvasRef} aria-hidden="true" />
-      </button>
+        <input
+          className="uv-waveform-seek"
+          type="range"
+          min={0}
+          max={deck.duration || 1}
+          step={0.05}
+          value={Math.min(deck.currentTime, deck.duration || 1)}
+          disabled={!deck.loaded || deck.duration <= 0}
+          onChange={(event) => onSeek(Number(event.target.value))}
+          aria-label={`Seek ${label}`}
+          aria-valuetext={`${formatTime(deck.currentTime)} of ${formatTime(deck.duration)}`}
+        />
+      </div>
+      {deck.loopMessage && <output className="uv-loop-message">{deck.loopMessage}</output>}
       <div className="uv-waveform-grid-note">
         {displayDeck.beats.length
           ? deck.sourceKind === 'demo'

@@ -38,6 +38,7 @@ describe('Air Mix transition planner', () => {
       plan: expect.objectContaining({
         copy: 'Assisted Fade · no automatic beat-grid lock',
         mode: 'assisted-fade',
+        fadeDurationMs: 9600,
         sourceId: 'a',
         startDelayMs: 0,
         targetId: 'b',
@@ -91,7 +92,8 @@ describe('Air Mix transition planner', () => {
       copy: 'Demo Air Mix · aiming for the next authored bar',
       mode: 'demo-air-mix',
       startDelayMs: 750,
-      targetTempoPercent: -4.8,
+      fadeDurationMs: 8000,
+      targetTempoPercent: expect.closeTo((120 / 126 - 1) * 100, 8),
     }))
     expect(nextAuthoredBarDelayMs(0, 120)).toBe(2_000)
   })
@@ -191,7 +193,7 @@ describe('Air Mix transition planner', () => {
       ok: false,
       reason: 'These demo tracks are outside the safe tempo range.',
     })
-    expect(safeTempoMatchPercent(120, 126)).toBe(-4.8)
+    expect(safeTempoMatchPercent(120, 126)).toBeCloseTo((120 / 126 - 1) * 100, 8)
   })
 
   it('blocks a fade when either deck would begin or end in silence', () => {

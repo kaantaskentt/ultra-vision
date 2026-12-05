@@ -3,9 +3,7 @@ import {
   Camera,
   Check,
   Circle,
-  Disc3,
   Download,
-  FolderOpen,
   Hand,
   ListMusic,
   Lock,
@@ -14,15 +12,13 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
-  ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
   Square,
-  Trash2,
-  Upload,
   Volume2,
 } from 'lucide-react'
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -31,11 +27,12 @@ import {
   useState,
   type CSSProperties,
 } from 'react'
-import airMixMotion from '../assets/air-mix-motion.jpg'
-import { CameraStage } from '../components/AppShell'
-import { PerformanceWaveform } from '../components/PerformanceWaveform'
+import type { DjEffect } from '../lib/djEffects'
+import { CameraActions, CameraStage } from '../components/AppShell'
+import { ManualMixer } from '../components/ManualMixer'
+import ReplaySheet from '../components/ReplaySheet'
 import type { DeckId, useDjMixer } from '../hooks/useDjMixer'
-import { useLocalReplay } from '../hooks/useLocalReplay'
+import type { useLocalReplay } from '../hooks/useLocalReplay'
 import type { useVisionRuntime } from '../hooks/useVisionRuntime'
 import {
   airTargetAtBounds,
@@ -50,18 +47,19 @@ import {
   mapCameraPointToStage,
   type CameraCoverGeometry,
 } from '../lib/cameraGeometry'
-import {
-  assignHandsToStableSlots,
-  createHandAssignmentState,
-  type HandAssignmentState,
-} from '../lib/handAssignment'
+
 import {
   createLocalCrateSelection,
-  formatLocalTrackSize,
   MAX_LOCAL_CRATE_TRACKS,
   type LocalCrateTrack,
 } from '../lib/localCrate'
-import type { HandSummary } from '../lib/vision'
+import { isPointingHand } from '../lib/vision'
+import { mapSeatedPointerToStage } from '../lib/seatedPointer'
+
+const TrackLibrary = lazy(() => import('../components/TrackLibrary'))
+const MusicStudio = lazy(() => import('../components/MusicStudio'))
+const PerformanceWaveform = lazy(() => import('../components/PerformanceWaveform')
+  .then(({ PerformanceWaveform }) => ({ default: PerformanceWaveform })))
 
 const ACCEPTED_AUDIO = 'audio/mpeg,audio/wav,audio/flac,audio/ogg,.mp3,.wav,.flac,.ogg'
 
@@ -80,11 +78,19 @@ const AIR_TARGET_LABELS: Record<AirTargetId, string> = {
   'play-b': 'Play Deck B',
   volume: 'Volume',
   filter: 'Filter',
+  'fx-phaser': 'Phaser',
+  'fx-flanger': 'Flanger',
+  'fx-echo': 'Echo',
+  'fx-delay': 'Delay',
 }
 
+const EFFECTS: DjEffect[] = ['phaser', 'flanger', 'echo', 'delay']
 const AIR_HAND_SLOTS: AirHandSlot[] = ['left', 'right']
 const DJ_CAMERA_OBJECT_POSITION = { x: 0.5, y: 0.42 } as const
 const AIR_TARGET_IDS = Object.keys(AIR_TARGET_LABELS) as AirTargetId[]
+const CAMERA_CHECK_HOLD_MS = 450
+const CAMERA_CHECK_MAX_FRAME_GAP_MS = 500
+const CAMERA_CHECK_CONFIRMATION_MS = 800
 
 function airTargetBoundsMatch(
   current: AirTargetBounds | null,
@@ -100,12 +106,6 @@ function airTargetBoundsMatch(
       currentRect.right === nextRect.right &&
       currentRect.bottom === nextRect.bottom
   })
-}
-
-function isPointingHand(hand: HandSummary | null) {
-  return Boolean(
-    hand && hand.count >= 1 && hand.count <= 2 && hand.raised.index,
-  )
 }
 
 function deckLabel(id: DeckId) {
@@ -155,52 +155,6 @@ function FlowProgress({
         )
       })}
     </nav>
-  )
-}
-
-function TrackSlot({
-  id,
-  mixer,
-  onChoose,
-  disabled,
-}: {
-  id: DeckId
-  mixer: ReturnType<typeof useDjMixer>
-  onChoose: () => void
-  disabled: boolean
-}) {
-  const deck = mixer.decks[id]
-  return (
-    <article className={`uv-track-slot deck-${id} ${deck.loaded ? 'loaded' : ''}`}>
-      <div className="uv-track-slot-heading">
-        <span>{deckLabel(id)}{id === 'b' ? ' · optional' : ''}</span>
-        {deck.loaded && <b>Ready</b>}
-      </div>
-      <div className="uv-track-pulse" aria-hidden="true">
-        <Disc3 />
-      </div>
-      {deck.loaded ? (
-        <>
-          <strong title={deck.name}>{deck.name}</strong>
-          <small>{deck.bpm ? `${deck.bpm.toFixed(1)} BPM` : deck.bpmStatus}</small>
-          <div className="uv-track-preview" aria-hidden="true">
-            {deck.waveform.map((amplitude, index) => (
-              <i key={index} style={{ height: `${Math.max(10, amplitude)}%` }} />
-            ))}
-          </div>
-        </>
-      ) : (
-        <>
-          <strong>Choose audio</strong>
-          <small>MP3, WAV, FLAC, or OGG</small>
-        </>
-      )}
-      <button type="button" className="button secondary" onClick={onChoose} disabled={disabled}>
-        <Upload aria-hidden="true" />
-        {deck.loaded ? `Replace ${deckLabel(id)}` : `Choose ${deckLabel(id)}`}
-      </button>
-      {deck.error && <p className="inline-error" role="alert">{deck.error}</p>}
-    </article>
   )
 }
 
@@ -259,19 +213,28 @@ function PerformanceTarget({
 export function DjRoomScreen({
   vision,
   mixer,
+  replay,
+  localCrate,
+  onLocalCrateChange,
   onNavigationLockChange,
 }: {
   vision: ReturnType<typeof useVisionRuntime>
   mixer: ReturnType<typeof useDjMixer>
+  replay: ReturnType<typeof useLocalReplay>
+  localCrate: LocalCrateTrack[]
+  onLocalCrateChange: (tracks: LocalCrateTrack[]) => void
   onNavigationLockChange?: (locked: boolean) => void
 }) {
   const deckAInputRef = useRef<HTMLInputElement | null>(null)
   const deckBInputRef = useRef<HTMLInputElement | null>(null)
   const localCrateInputRef = useRef<HTMLInputElement | null>(null)
   const cameraShellRef = useRef<HTMLDivElement | null>(null)
-  const replayDialogRef = useRef<HTMLDialogElement | null>(null)
-  const cameraAdvancePendingRef = useRef(false)
-  const handAssignmentRef = useRef<HandAssignmentState>(createHandAssignmentState())
+  const flowHeadingRef = useRef<HTMLHeadingElement | null>(null)
+  const libraryDialogRef = useRef<HTMLDialogElement | null>(null)
+  const recordButtonRef = useRef<HTMLButtonElement>(null)
+  const [libraryOpen, setLibraryOpen] = useState(false)
+  const [libraryTab, setLibraryTab] = useState<'tracks' | 'create'>('tracks')
+  const cameraCheckSamplesRef = useRef<{ first: number; last: number } | null>(null)
   const airDwellRef = useRef<Record<AirHandSlot, AirDwellState>>({
     left: createAirDwellState(),
     right: createAirDwellState(),
@@ -283,12 +246,11 @@ export function DjRoomScreen({
     return vision.status === 'running' ? 'tracks' : 'camera'
   })
   const [cameraBypassed, setCameraBypassed] = useState(false)
+  const [cameraCheck, setCameraCheck] = useState<'waiting' | 'confirmed' | 'complete'>('waiting')
   const [performanceStarting, setPerformanceStarting] = useState(false)
   const [cameraGeometry, setCameraGeometry] = useState<CameraCoverGeometry | null>(null)
   const [airTargetBounds, setAirTargetBounds] = useState<AirTargetBounds | null>(null)
-  const [stableHands, setStableHands] = useState<
-    Record<AirHandSlot, HandSummary | null>
-  >({ left: null, right: null })
+  const stableHands = mixer.trackedHands
   const [airDwells, setAirDwells] = useState<Record<AirHandSlot, AirDwellState>>({
     left: createAirDwellState(),
     right: createAirDwellState(),
@@ -301,21 +263,27 @@ export function DjRoomScreen({
     setPerformanceGestureInputEnabled,
     togglePerformanceControl,
     togglePlayback,
+    toggleEffect,
   } = mixer
-  const replay = useLocalReplay({ createMasterCapture: mixer.createMasterCapture })
+  const previousReplayArtifact = useRef(replay.artifact)
   const [recordingStartedAt, setRecordingStartedAt] = useState<number | null>(null)
   const [recordingElapsedMs, setRecordingElapsedMs] = useState(0)
   const [replayPreviewOpen, setReplayPreviewOpen] = useState(false)
   const [airMixCountdownMs, setAirMixCountdownMs] = useState(0)
-  const [localCrate, setLocalCrate] = useState<LocalCrateTrack[]>([])
   const [localCrateNotice, setLocalCrateNotice] = useState('')
+  const [demoError, setDemoError] = useState('')
 
   const anyTrackLoaded = decks.a.loaded || decks.b.loaded
   const bothTracksLoaded = decks.a.loaded && decks.b.loaded
   const replayActive = replay.status === 'recording' || replay.busy
   const interactionLocked = performanceStarting || mixer.demoLoading || replayActive
-  const canOpenTracks = vision.status === 'running' || cameraBypassed || anyTrackLoaded
-  const canPerform = anyTrackLoaded
+  const checkingCamera = step === 'camera' && vision.status === 'running' && cameraCheck !== 'complete'
+  const cameraCheckConfirmed = cameraCheck === 'confirmed'
+  const cameraCheckPending = checkingCamera || (step === 'camera' && vision.status === 'loading')
+  const handsDetected = Math.min(2, vision.analysis.hands.length)
+  const canOpenTracks = !cameraCheckPending && (vision.status === 'running' || cameraBypassed || anyTrackLoaded)
+  const canPerform = !cameraCheckPending && anyTrackLoaded
+  const loopInUse = Boolean(decks.a.beatLoop || decks.b.beatLoop || decks.a.loopPending || decks.b.loopPending)
   const canSync = Boolean(
     bothTracksLoaded && decks.a.bpm && decks.b.bpm,
   )
@@ -345,14 +313,14 @@ export function DjRoomScreen({
   ), [mixer.performanceHandsSwapped, stableHands])
   const airPointers = useMemo(() => ({
     left: performanceHands.left && cameraGeometry
-      ? mapCameraPointToStage(
+      ? (isPointingHand(performanceHands.left) ? mapSeatedPointerToStage : mapCameraPointToStage)(
           performanceHands.left.pointerX ?? performanceHands.left.x,
           performanceHands.left.pointerY ?? performanceHands.left.y,
           cameraGeometry,
         )
       : null,
     right: performanceHands.right && cameraGeometry
-      ? mapCameraPointToStage(
+      ? (isPointingHand(performanceHands.right) ? mapSeatedPointerToStage : mapCameraPointToStage)(
           performanceHands.right.pointerX ?? performanceHands.right.x,
           performanceHands.right.pointerY ?? performanceHands.right.y,
           cameraGeometry,
@@ -382,25 +350,12 @@ export function DjRoomScreen({
   }, [onNavigationLockChange, replayActive])
 
   useEffect(() => {
-    if (replay.status === 'preview' && replay.artifact) setReplayPreviewOpen(true)
-    else if (replay.status !== 'preview') setReplayPreviewOpen(false)
+    const isNew = replay.artifact && replay.artifact !== previousReplayArtifact.current
+    previousReplayArtifact.current = replay.artifact
+    if (isNew) setReplayPreviewOpen(true)
+    else if (!replay.artifact) setReplayPreviewOpen(false)
   }, [replay.artifact, replay.status])
 
-  useEffect(() => {
-    const dialog = replayDialogRef.current
-    if (!dialog) return
-    if (replayPreviewOpen && replay.status === 'preview') {
-      if (!dialog.open) {
-        if (typeof dialog.showModal === 'function') dialog.showModal()
-        else dialog.setAttribute('open', '')
-      }
-      return
-    }
-    if (dialog.open) {
-      if (typeof dialog.close === 'function') dialog.close()
-      else dialog.removeAttribute('open')
-    }
-  }, [replay.status, replayPreviewOpen])
 
   useEffect(() => {
     if (mixer.airMix.phase !== 'scheduled' || mixer.airMix.scheduledAt === null) {
@@ -424,27 +379,45 @@ export function DjRoomScreen({
       current.stageHeight === next.stageHeight &&
       current.objectPositionX === next.objectPositionX &&
       current.objectPositionY === next.objectPositionY
+      && current.fit === next.fit
         ? current
         : next
     ))
   }, [])
 
   useEffect(() => {
-    if (vision.status !== 'running' || !cameraAdvancePendingRef.current) return
-    cameraAdvancePendingRef.current = false
-    setStep('tracks')
-  }, [vision.status])
+    if (!checkingCamera || cameraCheckConfirmed || handsDetected < 2) {
+      cameraCheckSamplesRef.current = null
+      return
+    }
+
+    const now = performance.now()
+    const previous = cameraCheckSamplesRef.current
+    const first = previous && now - previous.last <= CAMERA_CHECK_MAX_FRAME_GAP_MS ? previous.first : now
+    cameraCheckSamplesRef.current = { first, last: now }
+    if (now - first >= CAMERA_CHECK_HOLD_MS) setCameraCheck('confirmed')
+  }, [cameraCheckConfirmed, checkingCamera, handsDetected, vision.analysis.framesProcessed])
+
+  useEffect(() => {
+    if (!checkingCamera || !cameraCheckConfirmed) return
+    const timer = window.setTimeout(() => {
+      setCameraCheck('complete')
+      setStep('tracks')
+    }, CAMERA_CHECK_CONFIRMATION_MS)
+    return () => window.clearTimeout(timer)
+  }, [cameraCheckConfirmed, checkingCamera])
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
+    if (step === 'tracks') flowHeadingRef.current?.focus({ preventScroll: true })
   }, [step])
 
   useLayoutEffect(() => {
-    setPerformanceGestureInputEnabled(step === 'perform')
+    setPerformanceGestureInputEnabled(step === 'perform' && !libraryOpen)
     return () => {
       if (step === 'perform') setPerformanceGestureInputEnabled(false)
     }
-  }, [setPerformanceGestureInputEnabled, step])
+  }, [libraryOpen, setPerformanceGestureInputEnabled, step])
 
   useEffect(() => {
     if (step !== 'perform' && airMixRunning) cancelAirMix()
@@ -504,7 +477,7 @@ export function DjRoomScreen({
       resizeObserver?.disconnect()
       window.removeEventListener('resize', updateBounds)
     }
-  }, [step])
+  }, [step, vision.status])
 
   const cueDeck = useCallback((id: DeckId) => {
     if (!decks[id].loaded) return
@@ -523,37 +496,18 @@ export function DjRoomScreen({
     else if (target === 'play-b') playDeck('b')
     else if (target === 'volume') togglePerformanceControl('volume')
     else if (target === 'filter') togglePerformanceControl('filter')
+    else if (target.startsWith('fx-')) void toggleEffect(mixer.activeDeck, target.slice(3) as DjEffect)
   }, [
     cueDeck,
     playDeck,
+    toggleEffect,
+    mixer.activeDeck,
     togglePerformanceControl,
   ])
 
   useEffect(() => {
-    if (step !== 'perform' || vision.status !== 'running') {
-      handAssignmentRef.current = createHandAssignmentState()
-      setStableHands((current) => (
-        current.left === null && current.right === null
-          ? current
-          : { left: null, right: null }
-      ))
-      return
-    }
-    const assignment = assignHandsToStableSlots(
-      handAssignmentRef.current,
-      vision.analysis.hands,
-      performance.now(),
-    )
-    handAssignmentRef.current = assignment.state
-    setStableHands((current) => (
-      current.left === assignment.left && current.right === assignment.right
-        ? current
-        : { left: assignment.left, right: assignment.right }
-    ))
-  }, [step, vision.analysis.hands, vision.status])
-
-  useEffect(() => {
     const next = { ...airDwellRef.current }
+    const heldTargets = new Set(Object.values(airDwellRef.current).filter((dwell) => dwell.fired).map((dwell) => dwell.target))
     const activations: AirTargetId[] = []
     const now = performance.now()
 
@@ -561,7 +515,7 @@ export function DjRoomScreen({
       const hand = performanceHands[slot]
       const pointer = airPointers[slot]
       const pointing =
-        step === 'perform' && vision.status === 'running' && isPointingHand(hand)
+        step === 'perform' && !libraryOpen && vision.status === 'running' && isPointingHand(hand)
       const enabled = pointing && Boolean(pointer?.visible) && Boolean(airTargetBounds)
       const x = pointer?.x ?? 0
       const y = pointer?.y ?? 0
@@ -590,8 +544,10 @@ export function DjRoomScreen({
         ? current
         : next
     ))
-    for (const target of activations) activateAirTarget(target)
-  }, [activateAirTarget, airPointers, airTargetBounds, performanceHands, step, vision.status])
+    for (const target of new Set(activations)) {
+      if (!heldTargets.has(target)) activateAirTarget(target)
+    }
+  }, [activateAirTarget, airPointers, airTargetBounds, libraryOpen, performanceHands, step, vision.status])
 
   const loadFile = async (id: DeckId, file?: File) => {
     if (!file || interactionLocked) return
@@ -600,8 +556,8 @@ export function DjRoomScreen({
 
   const selectLocalCrate = (files?: FileList | null) => {
     if (!files || interactionLocked) return
-    const selection = createLocalCrateSelection(files)
-    setLocalCrate(selection.tracks)
+    const selection = createLocalCrateSelection([...localCrate.map((track) => track.file), ...files])
+    onLocalCrateChange(selection.tracks)
     const notices = [
       selection.overflow
         ? `Using the first ${MAX_LOCAL_CRATE_TRACKS} supported tracks.`
@@ -615,14 +571,23 @@ export function DjRoomScreen({
 
   const loadDemo = async (bypassCamera = false) => {
     if (interactionLocked) return
-    if (bypassCamera) setCameraBypassed(true)
-    const loaded = await mixer.loadDemoMix()
-    if (loaded) setStep('tracks')
+    setDemoError('')
+    if (bypassCamera) {
+      setCameraBypassed(true)
+    }
+    const soundReady = bypassCamera ? mixer.unlockAudio() : Promise.resolve(false)
+    if (bypassCamera) setPerformanceStarting(true)
+    try {
+      const loaded = await mixer.loadDemoMix()
+      if (!loaded) { setDemoError('The demo could not load. Check your connection and try again.'); return }
+      if (bypassCamera && await soundReady && await mixer.startPerformance()) setStep('perform')
+      else setStep('tracks')
+    } finally { setPerformanceStarting(false) }
   }
 
   const startCamera = () => {
-    if (vision.status === 'loading') {
-      cameraAdvancePendingRef.current = false
+    if (vision.status === 'loading' || checkingCamera) {
+      setCameraCheck('waiting')
       vision.stop()
       return
     }
@@ -630,14 +595,21 @@ export function DjRoomScreen({
       setStep('tracks')
       return
     }
-    cameraAdvancePendingRef.current = true
+    setCameraCheck('waiting')
     void vision.start()
+  }
+
+  const continueWithoutCamera = () => {
+    if (vision.status !== 'idle') vision.stop()
+    setCameraCheck('waiting')
+    setCameraBypassed(true)
+    setStep('tracks')
   }
 
   const enterPerformance = async () => {
     if (!anyTrackLoaded || interactionLocked) return
     setPerformanceStarting(true)
-    const started = await mixer.startPerformance()
+    const started = await mixer.startPerformance(step === 'perform')
     setPerformanceStarting(false)
     if (started) setStep('perform')
   }
@@ -654,7 +626,21 @@ export function DjRoomScreen({
     await replay.start()
   }
 
-  const cameraButtonLabel = vision.status === 'loading'
+  useEffect(() => {
+    const dialog = libraryDialogRef.current
+    if (!dialog) return
+    if (libraryOpen && !dialog.open) dialog.showModal?.()
+    else if (!libraryOpen && dialog.open) dialog.close?.()
+  }, [libraryOpen])
+
+  const trackLibrary = <Suspense fallback={<output>Opening your tracks…</output>}>
+    <TrackLibrary mixer={mixer} localCrate={localCrate} onLocalCrateChange={onLocalCrateChange}
+      localCrateNotice={localCrateNotice} interactionLocked={interactionLocked}
+      onChooseTracks={() => localCrateInputRef.current?.click()}
+      onChooseDeck={(id) => (id === 'a' ? deckAInputRef : deckBInputRef).current?.click()} />
+  </Suspense>
+
+  const cameraButtonLabel = vision.status === 'loading' || checkingCamera
     ? 'Cancel camera'
     : vision.status === 'running'
       ? 'Continue to tracks'
@@ -662,9 +648,14 @@ export function DjRoomScreen({
         ? 'Retry camera'
         : 'Allow camera'
 
-  const cameraBackdrop = vision.status === 'running'
-    ? undefined
-    : <img className="uv-camera-preview-art" src={airMixMotion} alt="" />
+  const cameraBackdrop = vision.status === 'running' ? undefined : (
+    <div className="uv-booth-idle" aria-hidden="true">
+      <div className="uv-turntables">
+        <span className="uv-platter" data-playing={decks.a.playing}><i /></span>
+        <span className="uv-platter" data-playing={decks.b.playing}><i /></span>
+      </div>
+    </div>
+  )
 
   return (
     <div className={`uv-dj-flow flow-${step}`}>
@@ -709,7 +700,6 @@ export function DjRoomScreen({
         canPerform={canPerform}
         locked={interactionLocked}
         onStepChange={(nextStep) => {
-          cameraAdvancePendingRef.current = false
           if (interactionLocked) return
           if (nextStep === 'perform') void enterPerformance()
           else setStep(nextStep)
@@ -718,20 +708,23 @@ export function DjRoomScreen({
 
       <section className="uv-flow-camera-section" aria-labelledby="uv-flow-title">
         <header className="uv-flow-heading">
-          <span>{step === 'camera' ? 'Camera setup' : step === 'tracks' ? 'Your music' : 'Open hand · live'}</span>
-          <h1 id="uv-flow-title">
+          <h1 id="uv-flow-title" ref={flowHeadingRef} tabIndex={-1}>
             {step === 'camera'
-              ? 'Start with your camera'
+              ? checkingCamera
+                ? cameraCheckConfirmed ? 'Hands detected' : 'Raise both hands'
+                : 'Your browser. Your DJ booth.'
               : step === 'tracks'
                 ? 'Load your tracks'
                 : 'Perform with your hands'}
           </h1>
           <p>
             {step === 'camera'
-              ? 'Sit back. Raise one open hand and keep it inside the frame.'
+              ? checkingCamera
+                ? cameraCheckConfirmed ? 'You’re ready to load your tracks.' : 'Hold both hands beside your chest for a moment.'
+                : 'Mix with the controls or turn on your camera to use your hands.'
               : step === 'tracks'
                 ? 'Add one track or two. Deck B is optional.'
-                : 'Choose a deck. Left hand controls volume; right hand controls filter.'}
+                : 'Choose a deck. Left hand up/down for volume. Right wrist rotation for filter. Sideways movement is ignored.'}
           </p>
         </header>
 
@@ -748,9 +741,21 @@ export function DjRoomScreen({
             backdrop={cameraBackdrop}
             objectPosition={DJ_CAMERA_OBJECT_POSITION}
             onGeometryChange={handleCameraGeometryChange}
-            overlay={step === 'perform' && vision.status === 'running' ? (
+            fit="contain"
+            idleContent={step === 'camera' ? (
+              <div className="camera-empty uv-demo-welcome">
+                <strong>Mix two original tracks</strong>
+                <p>Start with the demo and add camera controls when you’re ready.</p>
+              </div>
+            ) : undefined}
+            overlay={checkingCamera ? (
+              <output className="uv-hand-check" data-confirmed={cameraCheckConfirmed}>
+                {cameraCheckConfirmed ? <Check aria-hidden="true" /> : <Hand aria-hidden="true" />}
+                <span>{cameraCheckConfirmed ? 'Hand tracking ready' : `${handsDetected} of 2 hands detected`}</span>
+              </output>
+            ) : step === 'perform' && vision.status === 'running' ? (
               <div className="uv-live-readout">
-                <span><Hand aria-hidden="true" /> {anyPointing ? 'Aim and hold' : mixer.gestureStatus}</span>
+                <span><Hand aria-hidden="true" /> {anyPointing ? 'Small movements aim the cursor · hold to select' : mixer.gestureStatus}</span>
                 <strong>
                   {performanceHands.left ? 'LEFT DETECTED' : 'LEFT WAITING'} · {' '}
                   {performanceHands.right ? 'RIGHT DETECTED' : 'RIGHT WAITING'}
@@ -759,13 +764,20 @@ export function DjRoomScreen({
             ) : undefined}
           />
 
+          {step === 'perform' && vision.status !== 'running' && (
+            <div className="uv-camera-entry">
+              <CameraActions status={vision.status} start={() => void vision.start()} stop={vision.stop} variant="secondary" />
+              {vision.status === 'idle' && <span>Hands beside your chest.</span>}
+            </div>
+          )}
+
           {step === 'perform' && vision.status !== 'error' && (
             <>
               <div className="uv-target-rail rail-a">
                 <PerformanceTarget
                   target="cue-a"
                   label="CUE"
-                  detail="Restart"
+                  detail={decks.a.cuePoint === null ? 'Return to start' : 'Return to saved cue'}
                   deck="a"
                   icon="cue"
                   airDwell={airDwells.left}
@@ -787,7 +799,7 @@ export function DjRoomScreen({
                 <PerformanceTarget
                   target="cue-b"
                   label="CUE"
-                  detail="Restart"
+                  detail={decks.b.cuePoint === null ? 'Return to start' : 'Return to saved cue'}
                   deck="b"
                   icon="cue"
                   airDwell={airDwells.right}
@@ -853,6 +865,26 @@ export function DjRoomScreen({
                   />
                 </div>
               </div>
+              <div className={`uv-fx-bank ${vision.status === 'running' ? 'camera-live' : ''}`} aria-label={`Deck ${mixer.activeDeck.toUpperCase()} effects`}>
+                <div className="uv-fx-heading"><span>FX / {mixer.activeDeck.toUpperCase()}</span><small>Point + hold</small></div>
+                <div className="uv-fx-buttons">
+                  {EFFECTS.map((effect) => {
+                    const target = `fx-${effect}` as AirTargetId
+                    const progress = Math.max(...AIR_HAND_SLOTS.map((slot) => airDwells[slot].target === target ? airDwells[slot].progress : 0))
+                    return <button key={effect} type="button" data-air-target={target}
+                      aria-label={`${effect[0].toUpperCase() + effect.slice(1)} effect`}
+                      aria-pressed={mixer.effects[mixer.activeDeck].selected === effect}
+                      disabled={!mixer.decks[mixer.activeDeck].loaded || mixer.effects[mixer.activeDeck].pending}
+                      style={{ '--fx-dwell': `${progress * 100}%` } as CSSProperties}
+                      onClick={() => void toggleEffect(mixer.activeDeck, effect)}>{effect}</button>
+                  })}
+                </div>
+                <label className="uv-fx-amount">Depth <input aria-label="Effect depth" type="range" min="0" max="100"
+                  value={mixer.effects[mixer.activeDeck].amount}
+                  onChange={(event) => mixer.setEffectAmount(mixer.activeDeck, Number(event.target.value))} />
+                  <output>{mixer.effects[mixer.activeDeck].amount}%</output></label>
+                {mixer.effects[mixer.activeDeck].error && <p role="alert">{mixer.effects[mixer.activeDeck].error}</p>}
+              </div>
               {AIR_HAND_SLOTS.map((slot) => {
                 const hand = performanceHands[slot]
                 const pointer = airPointers[slot]
@@ -872,25 +904,29 @@ export function DjRoomScreen({
 
         {step === 'camera' && (
           <div className="uv-camera-actions">
-            <button
+            {!checkingCamera && <button
               type="button"
               className="button primary"
+              onClick={() => void loadDemo(true)}
+              disabled={interactionLocked}
+            >
+              <Play aria-hidden="true" />
+              {mixer.demoLoading ? 'Opening demo…' : 'Try demo now'}
+            </button>}
+            <button
+              type="button"
+              className="button secondary"
               onClick={startCamera}
               disabled={interactionLocked}
             >
               <Camera aria-hidden="true" />
               {cameraButtonLabel}
             </button>
-            <button
-              type="button"
-              className="button text"
-              onClick={() => void loadDemo(true)}
-              disabled={interactionLocked}
-            >
-              <Sparkles aria-hidden="true" />
-              {mixer.demoLoading ? 'Building demo…' : 'Use demo instead'}
-            </button>
             <span><Lock aria-hidden="true" /> Processed locally · No video leaves your browser.</span>
+            <button type="button" className="button text" onClick={continueWithoutCamera} disabled={interactionLocked}>
+              {checkingCamera ? 'Continue without camera' : 'Use your own tracks'}
+            </button>
+            {demoError && <p className="inline-error" role="alert">{demoError}</p>}
           </div>
         )}
       </section>
@@ -901,73 +937,9 @@ export function DjRoomScreen({
             <span className={vision.status === 'running' ? 'ready' : ''} />
             {vision.status === 'running' ? 'Camera ready' : 'Manual demo mode'}
           </div>
-          <section className="uv-local-crate" aria-labelledby="uv-local-crate-title">
-            <header>
-              <div>
-                <span><ListMusic aria-hidden="true" /> PRIVATE LOCAL CRATE</span>
-                <h2 id="uv-local-crate-title">
-                  {localCrate.length
-                    ? `${localCrate.length} track${localCrate.length === 1 ? '' : 's'} ready`
-                    : 'Bring your own set'}
-                </h2>
-                <p>Choose up to ten tracks. They stay in this browser tab and are analyzed when loaded.</p>
-              </div>
-              <button
-                type="button"
-                className="button secondary"
-                onClick={() => localCrateInputRef.current?.click()}
-                disabled={interactionLocked}
-              >
-                <FolderOpen aria-hidden="true" />
-                {localCrate.length ? 'Replace crate' : 'Choose up to 10 tracks'}
-              </button>
-            </header>
-            {localCrateNotice && <output className="uv-local-crate-notice">{localCrateNotice}</output>}
-            {localCrate.length > 0 && (
-              <ol>
-                {localCrate.map((track, index) => (
-                  <li key={track.id}>
-                    <b>{String(index + 1).padStart(2, '0')}</b>
-                    <div>
-                      <strong title={track.name}>{track.name}</strong>
-                      <span>{formatLocalTrackSize(track.size)} · local only</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void loadFile('a', track.file)}
-                      disabled={interactionLocked}
-                      aria-label={`Load ${track.name} into Deck A`}
-                    >
-                      A
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void loadFile('b', track.file)}
-                      disabled={interactionLocked}
-                      aria-label={`Load ${track.name} into Deck B`}
-                    >
-                      B
-                    </button>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
-          <div className="uv-track-grid">
-            <TrackSlot
-              id="a"
-              mixer={mixer}
-              disabled={interactionLocked}
-              onChoose={() => deckAInputRef.current?.click()}
-            />
-            <TrackSlot
-              id="b"
-              mixer={mixer}
-              disabled={interactionLocked}
-              onChoose={() => deckBInputRef.current?.click()}
-            />
-          </div>
+          {trackLibrary}
           <div className="uv-track-actions">
+            <button type="button" className="button secondary" onClick={() => { setLibraryTab('create'); setLibraryOpen(true) }} disabled={interactionLocked}>Create with Suno</button>
             <button
               type="button"
               className="button primary"
@@ -983,7 +955,7 @@ export function DjRoomScreen({
               onClick={() => void loadDemo()}
               disabled={interactionLocked}
             >
-              <Sparkles aria-hidden="true" />
+              <Play aria-hidden="true" />
               {mixer.demoLoading ? 'Building demo tracks…' : 'Try demo tracks'}
             </button>
             {!anyTrackLoaded && <small>Add Deck A to continue. Deck B is optional.</small>}
@@ -999,48 +971,40 @@ export function DjRoomScreen({
                 type="button"
                 className={`uv-command-pill uv-bpm-sync ${mixer.bpmSyncActive ? 'active' : ''}`}
                 onClick={mixer.toggleBpmSync}
-                disabled={!canSync || airMixRunning}
+                disabled={!canSync || airMixRunning || loopInUse}
                 aria-pressed={mixer.bpmSyncActive}
                 aria-label={canSync ? 'Toggle BPM Sync' : 'Load Deck B and wait for both BPMs to use BPM Sync'}
                 title={canSync ? mixer.bpmSyncMessage : 'Load Deck B and wait for both BPMs to use BPM Sync'}
               >
                 {mixer.bpmSyncActive ? <Lock aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}
                 <span>BPM SYNC</span>
-                <b>{mixer.bpmSyncActive ? 'LOCKED' : canSync ? 'READY' : 'NEEDS 2 DECKS'}</b>
+                <b>{mixer.bpmSyncActive ? 'MATCHED' : canSync ? 'READY' : 'NEEDS 2 DECKS'}</b>
               </button>
               <button
                 type="button"
                 className={`uv-command-pill uv-air-mix ${airMixRunning ? 'active' : ''} phase-${mixer.airMix.phase}`}
                 onClick={() => {
                   if (airMixRunning) mixer.cancelAirMix()
+                  else if (!mixer.performanceAudioReady) void enterPerformance()
                   else void mixer.startAirMix()
                 }}
-                disabled={!bothTracksLoaded}
+                disabled={!bothTracksLoaded || performanceStarting || loopInUse}
                 aria-pressed={airMixRunning}
-                aria-label={airMixRunning ? `Cancel ${airMixModeLabel}` : `Start ${airMixModeLabel}`}
-                title={bothTracksLoaded ? mixer.airMix.copy : 'Load both decks before starting Air Mix'}
+                aria-label={!mixer.performanceAudioReady && bothTracksLoaded ? 'Enable transitions' : airMixRunning ? `Cancel ${airMixModeLabel}` : `Start ${airMixModeLabel}`}
+                title={loopInUse ? 'Exit the four-beat loop to start a transition' : bothTracksLoaded ? mixer.airMix.copy : 'Load both decks before starting Air Mix'}
               >
                 <ArrowLeftRight aria-hidden="true" />
-                <span>{airMixModeLabel}</span>
-                <b>{airMixStatus}</b>
+                <span>{!mixer.performanceAudioReady && bothTracksLoaded ? 'Enable transitions' : airMixModeLabel}</span>
+                <b>{performanceStarting ? 'ENABLING' : !mixer.performanceAudioReady ? 'TAP ONCE' : airMixStatus}</b>
               </button>
             </div>
             <div className="uv-performance-status">
               <strong id="uv-performance-title">
                 {mixer.activeDeck === 'a' ? 'Deck A' : 'Deck B'} selected
               </strong>
-              <span>
+              {vision.status === 'running' && <span>
                 Left · Volume {mixer.performanceControls.volume ? 'ON' : 'OFF'} · Right · Filter {mixer.performanceControls.filter ? 'ON' : 'OFF'}
-              </span>
-              <button
-                type="button"
-                className="uv-swap-hands"
-                onClick={mixer.swapPerformanceHands}
-                aria-pressed={mixer.performanceHandsSwapped}
-              >
-                <RefreshCw aria-hidden="true" />
-                {mixer.performanceHandsSwapped ? 'Hands swapped' : 'Swap hands'}
-              </button>
+              </span>}
               {vision.status === 'error' && (
                 <span className="uv-performance-camera-error" role="alert">
                   {vision.message}
@@ -1058,8 +1022,10 @@ export function DjRoomScreen({
               )}
             </div>
             <div className="uv-performance-actions">
+              <button type="button" className="uv-command-pill" onClick={() => setLibraryOpen(true)} disabled={replayActive}><ListMusic aria-hidden="true" /><span>Tracks + Create</span></button>
               <button
                 type="button"
+                ref={recordButtonRef}
                 className={`uv-record-control ${replay.status === 'recording' ? 'active' : ''}`}
                 onClick={() => void toggleReplay()}
                 disabled={replay.busy || (
@@ -1097,27 +1063,32 @@ export function DjRoomScreen({
                   <span className="sr-only">More performance actions</span>
                 </summary>
                 <div>
-                  {vision.status === 'running' ? (
-                    <button type="button" onClick={vision.stop}><Camera aria-hidden="true" /> Stop camera</button>
-                  ) : (
-                    <button type="button" onClick={() => void vision.start()}>
-                      <Camera aria-hidden="true" /> {vision.status === 'error' ? 'Retry camera' : 'Start camera'}
-                    </button>
-                  )}
-                  <button type="button" onClick={() => setStep('tracks')} disabled={replayActive}>
-                    <Upload aria-hidden="true" /> Change tracks
+                  <label className="uv-gesture-sensitivity">
+                    Air sensitivity
+                    <select value={mixer.gestureSensitivity} onChange={(event) => {
+                      const value = event.currentTarget.value
+                      if (value === 'fine' || value === 'balanced' || value === 'responsive') {
+                        mixer.setGestureSensitivity(value)
+                      }
+                    }}>
+                      <option value="fine">Fine</option>
+                      <option value="balanced">Balanced</option>
+                      <option value="responsive">Responsive</option>
+                    </select>
+                  </label>
+                  <button type="button" onClick={mixer.swapPerformanceHands} aria-pressed={mixer.performanceHandsSwapped}>
+                    <RefreshCw aria-hidden="true" /> {mixer.performanceHandsSwapped ? 'Hands swapped' : 'Swap hands'}
                   </button>
+                  {vision.status === 'running' && (
+                    <button type="button" onClick={vision.stop}><Camera aria-hidden="true" /> Stop camera</button>
+                  )}
                 </div>
               </details>
             </div>
           </div>
 
-          <div className="uv-waveform-stack">
-            <PerformanceWaveform
-              deckId="a"
-              deck={mixer.decks.a}
-              onSeek={(time) => mixer.seek('a', time)}
-            />
+          <ManualMixer mixer={mixer} />
+          <div className="uv-sync-detail">
             {airMixVisible && (
               <div
                 className={`uv-air-mix-rail phase-${mixer.airMix.phase}`}
@@ -1136,51 +1107,54 @@ export function DjRoomScreen({
                 </button>
               </div>
             )}
-            <PerformanceWaveform
-              deckId="b"
-              deck={mixer.decks.b}
-              onSeek={(time) => mixer.seek('b', time)}
-            />
+            {!airMixVisible && <><span>{loopInUse ? 'Exit the loop to use BPM Sync or Air Mix.' : mixer.bpmSyncActive ? mixer.bpmSyncMessage : 'BPM Sync matches tempo. Align beats by ear or use a one-shot beat alignment.'}</span>
+            <button type="button" onClick={mixer.alignBeats} disabled={!mixer.bpmSyncActive || airMixRunning}>Align beats</button></>}
           </div>
-          <p className="uv-beat-note">
-            <ShieldCheck aria-hidden="true" /> Uploaded-track beat and bar markers are estimates. Audio and camera stay in this browser tab.
-          </p>
+          <div className="uv-waveform-stack">
+            <Suspense fallback={<output>Opening waveforms…</output>}>
+              <PerformanceWaveform
+                deckId="a"
+                deck={mixer.decks.a}
+                getPlaybackTime={() => mixer.getPlaybackTime('a')}
+                onSeek={(time) => mixer.seek('a', time)}
+                onSetCue={() => mixer.setCuePoint('a')}
+                onToggleLoop={() => void mixer.toggleBeatLoop('a')}
+              />
+
+              <PerformanceWaveform
+                deckId="b"
+                deck={mixer.decks.b}
+                getPlaybackTime={() => mixer.getPlaybackTime('b')}
+                onSeek={(time) => mixer.seek('b', time)}
+                onSetCue={() => mixer.setCuePoint('b')}
+                onToggleLoop={() => void mixer.toggleBeatLoop('b')}
+              />
+            </Suspense>
+          </div>
         </section>
       )}
 
-      {replay.status === 'preview' && replay.artifact && replay.download && (
-        <dialog
-          ref={replayDialogRef}
-          className="uv-replay-sheet"
-          aria-labelledby="uv-replay-title"
-          onCancel={(event) => {
-            event.preventDefault()
+      <dialog ref={libraryDialogRef} className="uv-library-sheet" aria-labelledby="uv-library-title" onCancel={() => setLibraryOpen(false)}>
+        <header><div><span>YOUR NEXT TRACK</span><h2 id="uv-library-title">Build your set</h2></div><button type="button" className="button secondary" onClick={() => setLibraryOpen(false)}>Back to mix</button></header>
+        <nav aria-label="Track source"><button type="button" aria-pressed={libraryTab === 'tracks'} onClick={() => setLibraryTab('tracks')}>Your tracks</button><button type="button" aria-pressed={libraryTab === 'create'} onClick={() => setLibraryTab('create')}>Create with Suno</button></nav>
+        {libraryOpen && (libraryTab === 'create'
+          ? <Suspense fallback={<output>Opening music studio…</output>}><MusicStudio onImport={() => { setLibraryTab('tracks'); localCrateInputRef.current?.click() }} /></Suspense>
+          : <>{trackLibrary}<p className="uv-studio-note">Load the quiet deck while the other plays. Replacing a playing deck stops that deck.</p></>)}
+      </dialog>
+
+      {replayPreviewOpen && replay.artifact && (
+        <ReplaySheet
+          artifact={replay.artifact}
+          duration={formatReplayDuration(replay.artifact.durationMs)}
+          onClose={() => {
             setReplayPreviewOpen(false)
+            recordButtonRef.current?.focus()
           }}
-        >
-          <header>
-            <div>
-              <span>LOCAL REPLAY</span>
-              <h2 id="uv-replay-title">Your master mix is ready</h2>
-            </div>
-            <strong>{formatReplayDuration(replay.artifact.durationMs)}</strong>
-          </header>
-          <p>{replay.label}</p>
-          <audio controls src={replay.artifact.url} preload="metadata">
-            Your browser cannot preview this recording.
-          </audio>
-          <div className="uv-replay-sheet-actions">
-            <a href={replay.download.url} download={replay.download.filename}>
-              <Download aria-hidden="true" /> Download
-            </a>
-            <button type="button" onClick={() => setReplayPreviewOpen(false)}>
-              <Check aria-hidden="true" /> Keep for this tab
-            </button>
-            <button type="button" onClick={replay.discard}>
-              <Trash2 aria-hidden="true" /> Discard
-            </button>
-          </div>
-        </dialog>
+          onDiscard={() => {
+            replay.discard()
+            recordButtonRef.current?.focus()
+          }}
+        />
       )}
     </div>
   )

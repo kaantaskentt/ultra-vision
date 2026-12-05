@@ -36,8 +36,9 @@ export type AirMixPlanResult =
   | { ok: false; reason: string }
 
 export const AIR_MIX_MIN_GRID_CONFIDENCE = 0.65
-export const AIR_MIX_MIN_FADE_MS = 3_200
-export const AIR_MIX_MAX_FADE_MS = 6_400
+export const AIR_MIX_MIN_FADE_MS = 6_400
+export const AIR_MIX_MAX_FADE_MS = 12_800
+export const ASSISTED_FADE_MS = 9_600
 export const AIR_MIX_SCHEDULE_LATE_TOLERANCE_MS = 80
 export const AIR_MIX_MIN_AUDIBLE_VOLUME = 5
 export const AIR_MIX_FILTER_EDGE_GUARD = 4
@@ -57,7 +58,7 @@ export function safeTempoMatchPercent(sourceBpm: number, targetBpm: number) {
   const ratio = [source / target, source / 2 / target, (source * 2) / target]
     .filter((candidate) => candidate >= 0.8 && candidate <= 1.2)
     .sort((a, b) => Math.abs(a - 1) - Math.abs(b - 1))[0]
-  return ratio === undefined ? null : Math.round((ratio - 1) * 1_000) / 10
+  return ratio === undefined ? null : (ratio - 1) * 100
 }
 
 export function sourceOnlyCrossfader(deck: AirMixDeckId) {
@@ -191,7 +192,7 @@ export function planAirMix(input: AirMixPlanInput): AirMixPlanResult {
       plan: {
         copy: 'Demo Air Mix · aiming for the next authored bar',
         fadeDurationMs: Math.round(
-          Math.min(AIR_MIX_MAX_FADE_MS, Math.max(AIR_MIX_MIN_FADE_MS, barMs * 2)),
+          Math.min(AIR_MIX_MAX_FADE_MS, Math.max(AIR_MIX_MIN_FADE_MS, barMs * 4)),
         ),
         mode: 'demo-air-mix',
         sourceId,
@@ -222,7 +223,7 @@ export function planAirMix(input: AirMixPlanInput): AirMixPlanResult {
     ok: true,
     plan: {
       copy: `Assisted Fade · ${tempoCopy}`,
-      fadeDurationMs: 4_800,
+      fadeDurationMs: ASSISTED_FADE_MS,
       mode: 'assisted-fade',
       sourceId,
       startDelayMs: 0,

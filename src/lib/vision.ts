@@ -39,6 +39,8 @@ export type HandSummary = {
   pointerX: number
   pointerY: number
   wristAngle: number
+  /** Wrist height stays independent of palm rotation and finger articulation. */
+  controlY?: number
 }
 
 export type GestureFrame = {
@@ -194,14 +196,18 @@ export function countRaisedFingers(landmarks: NormalizedLandmark[], handedness: 
   return { count: Object.values(raised).filter(Boolean).length, raised }
 }
 
-export function summarizeHands(result: HandLandmarkerResult): HandSummary[] {
+export function isPointingHand(hand: HandSummary | null) {
+  return Boolean(hand?.raised.index && !hand.raised.middle && !hand.raised.ring && !hand.raised.pinky)
+}
+
+export function summarizeHands(result: HandLandmarkerResult, aspectRatio = 1): HandSummary[] {
   return result.landmarks.map((landmarks, index) => {
     const label = result.handedness[index]?.[0]?.categoryName ?? `Hand ${index + 1}`
     const fingers = countRaisedFingers(landmarks, label)
     const wrist = landmarks[0]
     const middle = landmarks[9]
     const indexTip = landmarks[8]
-    const wristAngle = Math.atan2(middle.y - wrist.y, wrist.x - middle.x)
+    const wristAngle = Math.atan2(middle.y - wrist.y, (wrist.x - middle.x) * aspectRatio)
 
     return {
       id: `${label}-${index}`,
@@ -213,6 +219,7 @@ export function summarizeHands(result: HandLandmarkerResult): HandSummary[] {
       pointerX: 1 - indexTip.x,
       pointerY: indexTip.y,
       wristAngle,
+      controlY: wrist.y,
     }
   })
 }

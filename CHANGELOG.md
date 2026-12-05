@@ -11,9 +11,10 @@ All notable changes to Ultra Vision will be documented here. The project follows
 - A private, tab-local crate for selecting up to ten tracks and routing any of them into Deck A or Deck B without an upload.
 - Explicit open-hand gesture clutch with locked, calibrating, and armed states.
 - Stable primary-hand selection and hand-only processing in DJ Room.
-- Independent dual-hand performance: the physical left hand owns Deck A while the physical right hand owns Deck B.
+- Independent dual-hand performance with left-hand volume and right-hand filter control on the selected deck.
 - Best-effort Demo Air Mix on an authored bar boundary, plus an honest immediate Assisted Fade for uploaded music without a phrase-perfect claim.
-- Live analyser signal history for each deck and a bounded, post-master audio recorder with local preview, download, and discard controls.
+- Live stereo deck meters and a bounded, post-master audio recorder with local preview, a device share sheet, download, and discard.
+- Settable per-deck cues and four-beat loops scheduled on the Web Audio clock.
 - Self-hosted, lock-pinned MediaPipe WASM plus byte-length and SHA-256 verification for model downloads.
 - A production-build Chromium camera contract covering real MediaPipe startup, tab handoff, local capture, stop, and restart without personal camera imagery.
 - A dedicated one-worker camera CI job with synthetic-only failure diagnostics.
@@ -52,7 +53,8 @@ All notable changes to Ultra Vision will be documented here. The project follows
 - Cancelled in-progress bundled-demo loading when a newer local track choice or
   room change supersedes it, so stale demo audio cannot overwrite user intent.
 - Restored a paused target deck's exact cue position when Air Mix is cancelled and rescheduled a late demo transition instead of starting mid-bar.
-- Reused full-waveform analysis to detect BPM for 8–32 MB tracks instead of throwing away the already-computed tempo estimate.
+- Estimate imported tracks with one decode and refine tempo against whole-track beat-phase consistency. Manual taps take precedence.
+- Keep manual fader ownership through short tracking dropouts and use a measured 24 ms audio ramp for gesture updates.
 - Replaced duplicate runtime decoding of the bundled demos with deferred, PCM-derived waveform overviews from the committed audio.
 
 ### Changed
@@ -63,7 +65,7 @@ All notable changes to Ultra Vision will be documented here. The project follows
 - Ratcheted coverage floors near the measured suite and now exercise both advertised Node.js release lines in CI.
 - Pinned CI and CodeQL actions to reviewed immutable release commits.
 - Renamed misleading phrase controls to track quarters until real beat-grid cues exist.
-- Moved deck meters after channel and crossfader gain and added a master limiter.
+- Moved deck meters after channel and crossfader gain and added master compression.
 - Rebuilt DJ Room around a compact camera-first layout, hardware-style knobs, and a master-first mobile order.
 - Clarified that the live deck display is analyser signal history rather than a precomputed track waveform or beat grid.
 - Deferred MediaPipe until camera use and made bundled-demo loading abortable so

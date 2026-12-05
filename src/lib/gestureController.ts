@@ -8,6 +8,17 @@ export const GESTURE_CLUTCH_LOST_RELEASE_MS = 220
 
 const FILTER_GESTURE_DEAD_ZONE = (4 * Math.PI) / 180
 const FILTER_GESTURE_SWEEP = (42 * Math.PI) / 180
+export const HAND_CONTROL_SENSITIVITY = 0.75
+export const VOLUME_GESTURE_SENSITIVITY = 170 * HAND_CONTROL_SENSITIVITY
+export const GESTURE_SENSITIVITY = { fine: 0.65, balanced: 1, responsive: 1.45 } as const
+export type GestureSensitivity = keyof typeof GESTURE_SENSITIVITY
+
+// Slow changes reject landmark jitter. A deliberate move closes most of the gap
+// within a few frames. Use elapsed time so a slower camera doesn't feel heavier.
+export function followGesture(current: number, target: number, elapsedMs: number) {
+  const timeConstant = 85 - Math.min(Math.abs(target - current), 24) * 2
+  return current + (target - current) * -Math.expm1(-elapsedMs / timeConstant)
+}
 
 type FilterDeckId = 'a' | 'b'
 
@@ -32,6 +43,7 @@ export type FilterGestureEvent =
       angle: number
       currentValue: number
       now: number
+      sensitivity?: number
     }
   | { type: 'lost'; now: number }
   | { type: 'release-timeout'; now: number }
@@ -140,10 +152,11 @@ export function filterValueFromGesture(
   baselineValue: number,
   baselineAngle: number,
   currentAngle: number,
+  sensitivity = 1,
 ) {
   const delta = shortestAngleDelta(currentAngle, baselineAngle)
   const adjusted = Math.sign(delta) * Math.max(0, Math.abs(delta) - FILTER_GESTURE_DEAD_ZONE)
-  return clamp(baselineValue + (adjusted / FILTER_GESTURE_SWEEP) * 50, 0, 100)
+  return clamp(baselineValue + (adjusted / FILTER_GESTURE_SWEEP) * 50 * HAND_CONTROL_SENSITIVITY * sensitivity, 0, 100)
 }
 
 function beginPickup(
@@ -214,13 +227,19 @@ export function transitionFilterGesture(
 
   const angleDelta = Math.abs(shortestAngleDelta(event.angle, state.baselineAngle))
   if (angleDelta <= FILTER_GESTURE_DEAD_ZONE) {
-    return { state, command: 'none', feedback: 'armed', deck: event.deck }
+    return {
+      state,
+      command: 'none',
+      feedback: 'armed',
+      deck: event.deck,
+      target: event.currentValue === state.baselineValue ? undefined : state.baselineValue,
+    }
   }
   return {
     state,
     command: 'none',
     feedback: 'tracking',
     deck: event.deck,
-    target: filterValueFromGesture(state.baselineValue, state.baselineAngle, event.angle),
+    target: filterValueFromGesture(state.baselineValue, state.baselineAngle, event.angle, event.sensitivity),
   }
 }

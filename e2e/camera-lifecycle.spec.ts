@@ -75,7 +75,7 @@ async function expectLiveCamera(page: Page) {
   })).toBe(true)
 }
 
-test('production camera survives handoff, capture, stop, and restart', async ({ page }) => {
+test('production camera survives handoff, capture, stop, and restart', async ({ page, baseURL }, testInfo) => {
   const runtimeProblems: string[] = []
   const externalRequestProbes: Promise<ExternalRequestProbe>[] = []
 
@@ -88,7 +88,7 @@ test('production camera survives handoff, capture, stop, and restart', async ({ 
   page.on('request', (request) => {
     const url = new URL(request.url())
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return
-    if (url.origin === 'http://127.0.0.1:4173') return
+    if (url.origin === new URL(baseURL!).origin) return
 
     externalRequestProbes.push(
       request.allHeaders().then((headers) => ({
@@ -116,21 +116,31 @@ test('production camera survives handoff, capture, stop, and restart', async ({ 
 
   await page.goto('/')
   await expect(page).toHaveTitle(/Ultra Vision/)
-  await expect(page.getByRole('heading', { name: 'Start with your camera' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Your browser. Your DJ booth.' })).toBeVisible()
   await expect.poll(() => page.evaluate(() => window.isSecureContext)).toBe(true)
 
   await page.getByRole('button', { name: 'Allow camera' }).click()
 
   try {
-    await expect(page.getByRole('heading', { name: 'Load your tracks' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Raise both hands' })).toBeVisible({ timeout: 180_000 })
+    await expectLiveCamera(page)
+    await expect(page.getByRole('status').filter({ hasText: '0 of 2 hands detected' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Load Tracks', exact: true })).toBeDisabled()
+    await page.screenshot({ path: testInfo.outputPath('dj-hand-check-1280.png') })
+    await page.getByRole('button', { name: 'Continue without camera' }).click()
+    await expect(page.getByRole('heading', { name: 'Load your tracks' })).toBeFocused()
+    await expect.poll(async () => (await readCameraProbe(page)).streamId).toBeNull()
     await page.getByRole('button', { name: 'Try demo tracks' }).click()
     await page.getByRole('button', { name: 'Start performance' }).click()
+    await page.getByRole('button', { name: 'Start camera' }).click()
     await expectLiveCamera(page)
     await page.getByRole('button', { name: /Play Deck B/ }).click()
     await expect.poll(() => page.locator('audio').evaluateAll((audio) =>
       audio.length === 2 && audio.every((track) => !(track as HTMLAudioElement).paused),
     )).toBe(true)
     const djRoomProbe = await readCameraProbe(page)
+    await expect(page.locator('video.camera-feed')).toHaveCSS('object-fit', 'contain')
+    await page.screenshot({ path: testInfo.outputPath('dj-synthetic-camera-1280.png') })
     expect(djRoomProbe.streamId).not.toBeNull()
     expect(djRoomProbe.trackId).not.toBeNull()
 
@@ -149,6 +159,8 @@ test('production camera survives handoff, capture, stop, and restart', async ({ 
     await expect(page.locator('.fps-chip')).toHaveText(/^[1-9]\d? FPS$/)
 
     const visionProbe = await readCameraProbe(page)
+    await expect(page.locator('video.camera-feed')).toHaveCSS('object-fit', 'contain')
+    await page.screenshot({ path: testInfo.outputPath('vision-synthetic-camera-1280.png'), fullPage: true })
     expect(visionProbe.streamId).toBe(djRoomProbe.streamId)
     expect(visionProbe.trackId).toBe(djRoomProbe.trackId)
 

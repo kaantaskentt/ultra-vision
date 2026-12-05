@@ -191,8 +191,8 @@ describe('filter gesture controller', () => {
   it('keeps filter math stable around wraparound and gives a useful wrist sweep', () => {
     expect(shortestAngleDelta(-Math.PI + 0.05, Math.PI - 0.05)).toBeCloseTo(0.1)
     expect(filterValueFromGesture(50, 0.4, 0.4 + degrees(3))).toBe(50)
-    expect(filterValueFromGesture(50, 0.4, 0.4 + degrees(25))).toBe(75)
-    expect(filterValueFromGesture(50, 0.4, 0.4 - degrees(46))).toBeCloseTo(0)
+    expect(filterValueFromGesture(50, 0.4, 0.4 + degrees(25))).toBe(68.75)
+    expect(filterValueFromGesture(50, 0.4, 0.4 - degrees(46))).toBeCloseTo(12.5)
   })
 })
 
