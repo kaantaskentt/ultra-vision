@@ -1151,33 +1151,9 @@
   line-height: 1.45;
 }
 
-.honesty-card {
-  display: grid;
-  gap: 8px;
-  margin: 8px 3px 3px;
-  padding: 16px;
-  border: 1px solid rgba(115, 223, 184, 0.2);
-  border-radius: 11px;
-  background: rgba(23, 77, 69, 0.12);
-}
 
-.honesty-card svg {
-  width: 18px;
-  height: 18px;
-  color: var(--green);
-}
 
-.honesty-card strong {
-  color: var(--text);
-  font-size: 11px;
-}
 
-.honesty-card p {
-  margin: 0;
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.55;
-}
 
 .file-button {
   position: relative;
@@ -4918,36 +4894,8 @@ input[type='range'] {
   font-size: 10px;
 }
 
-.uv-swap-hands {
-  display: inline-flex;
-  width: max-content;
-  min-height: 28px;
-  align-items: center;
-  gap: 5px;
-  padding: 0 9px;
-  border: 1px solid rgba(111, 135, 171, 0.4);
-  border-radius: 999px;
-  background: rgba(8, 19, 34, 0.72);
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 8px;
-  font-weight: 800;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-}
 
-.uv-swap-hands:hover,
-.uv-swap-hands:focus-visible,
-.uv-swap-hands[aria-pressed='true'] {
-  border-color: var(--cyan);
-  color: var(--cyan);
-  outline: none;
-}
 
-.uv-swap-hands svg {
-  width: 11px;
-  height: 11px;
-}
 
 .uv-performance-status .uv-performance-camera-error {
   max-width: 420px;
@@ -5236,7 +5184,8 @@ input[type='range'] {
   gap: 8px;
 }
 
-.uv-replay-sheet-actions a,
+.uv-replay-primary a,
+.uv-replay-primary button,
 .uv-replay-sheet-actions button {
   display: inline-flex;
   min-height: 44px;
@@ -5255,31 +5204,13 @@ input[type='range'] {
   text-decoration: none;
 }
 
-.uv-replay-sheet-actions a {
-  border-color: rgba(105, 212, 234, 0.5);
-  background: linear-gradient(100deg, rgba(77, 79, 210, 0.72), rgba(41, 133, 158, 0.72));
-}
-
+.uv-replay-primary svg,
 .uv-replay-sheet-actions svg {
   width: 16px;
   height: 16px;
 }
 
-.uv-beat-note {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  margin: 0;
-  color: var(--subtle);
-  font-size: 8px;
-}
 
-.uv-beat-note svg {
-  width: 13px;
-  height: 13px;
-  color: var(--green);
-}
 
 @media (max-width: 840px) {
   .uv-dj-flow {
@@ -5567,12 +5498,6 @@ input[type='range'] {
     white-space: nowrap;
   }
 
-  .uv-swap-hands {
-    position: absolute;
-    right: 45px;
-    bottom: 0;
-    min-height: 40px;
-  }
 
   .uv-secondary-menu {
     position: absolute;
@@ -5640,9 +5565,6 @@ input[type='range'] {
     grid-row: 2;
   }
 
-  .uv-beat-note {
-    display: none;
-  }
 
   .uv-performance-target small,
   .uv-performance-target > span:last-child,

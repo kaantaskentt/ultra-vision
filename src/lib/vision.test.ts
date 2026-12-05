@@ -124,4 +124,14 @@ describe('vision utilities', () => {
     expect(hand.pointerX).toBeCloseTo(0.1)
     expect(hand.pointerY).toBeCloseTo(0.2)
   })
+
+  it('reports the same projected wrist angle in square and widescreen video', () => {
+    const angle = (aspect: number) => {
+      const landmarks = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5, z: 0 }))
+      landmarks[9] = { x: 0.5 - 0.15 / aspect, y: 0.35, z: 0 }
+      return summarizeHands({ landmarks: [landmarks], handedness: [] } as never, aspect)[0].wristAngle
+    }
+    expect(angle(1)).toBeCloseTo(-Math.PI / 4)
+    expect(angle(16 / 9)).toBeCloseTo(angle(1))
+  })
 })

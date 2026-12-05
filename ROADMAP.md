@@ -9,11 +9,12 @@ Git tag or GitHub Release exists.
 - [x] Two focused product surfaces: DJ Room and Vision.
 - [x] Bundled original demo tracks, local track loading, two-deck playback, filtering,
       channel levels, crossfading, and reversible BPM-rate matching.
-- [x] Independent left-hand/Deck A and right-hand/Deck B control.
+- [x] Independent left-hand volume and right-hand filter control on the selected deck.
 - [x] Authored-bar Demo Air Mix, honest upload Assisted Fade, decoded waveforms,
       and bounded browser-local audio replay with preview and download.
 - [x] A guided first mix with explicit camera-off and recovery paths.
 - [x] Open-palm clutch, relative no-jump takeover, and safe gesture release.
+- [x] Full-track imported BPM estimation with tapped-tempo precedence, per-deck cues, and audio-clock four-beat loops at original tempo.
 - [x] Deterministic camera, gesture, audio, permission, and lifecycle tests.
 - [x] Privacy-safe real-browser camera contracts for zero-hand and generated
       open-palm cases.

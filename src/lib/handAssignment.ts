@@ -7,6 +7,9 @@ export type HandAssignmentAnchor = Readonly<{
   y: number
   lastSeenAt: number
   missingSince: number | null
+  velocityX: number
+  velocityY: number
+  samples: number
 }>
 
 export type HandAssignmentState = Readonly<
@@ -59,79 +62,52 @@ export function assignHandsToStableSlots(
     right: null,
   }
   const assignedCandidateIndexes = new Set<number>()
-  const continuityMatches: Array<{
-    slot: HandSlot
-    candidateIndex: number
-    hand: HandSummary
-    distance: number
-  }> = []
-
-  for (const slot of SLOTS) {
+  // Match the entire pair against motion predictions before consulting labels.
+  // Detector order and screen side are never ownership signals. Labels are
+  // useful on first acquisition, but can invert when a palm rotates.
+  const active = SLOTS.filter((slot) => {
     const anchor = previous[slot]
-    if (!anchor || !continuityIsActive(anchor, now)) continue
-
+    return anchor && continuityIsActive(anchor, now)
+  })
+  const cost = (slot: HandSlot, hand: HandSummary) => {
+    const anchor = previous[slot]!
+    if (distanceFromAnchor(hand, anchor) > HAND_ASSIGNMENT_MAX_JUMP) return Infinity
+    const dt = Math.min(80, Math.max(0, now - anchor.lastSeenAt))
+    const predicted = Math.hypot(
+      hand.x - anchor.x - anchor.velocityX * dt,
+      hand.y - anchor.y - anchor.velocityY * dt,
+    )
+    const mismatch = physicalSlotForRawHandedness(hand.label) !== slot
+    // A lone newly seen or reacquired hand is not sufficient evidence to
+    // override handedness. An established continuous trajectory is.
+    if (mismatch && usableCandidates.length === 1 &&
+      (anchor.samples < 3 || anchor.missingSince !== null || predicted > 0.10)) return Infinity
+    return predicted + (mismatch ? (anchor.samples < 3 ? 0.3 : 0.045) : 0)
+  }
+  const options: Array<{ matches: Array<{ slot: HandSlot; index: number }>; cost: number }> = []
+  const enumerate = (index: number, matches: Array<{ slot: HandSlot; index: number }>, total: number) => {
+    if (index === active.length) { options.push({ matches, cost: total }); return }
+    const slot = active[index]
+    enumerate(index + 1, matches, total + 0.5)
     for (const candidate of usableCandidates) {
-      if (physicalSlotForRawHandedness(candidate.hand.label) !== slot) continue
-      const distance = distanceFromAnchor(candidate.hand, anchor)
-      if (distance <= HAND_ASSIGNMENT_MAX_JUMP) {
-        continuityMatches.push({
-          slot,
-          candidateIndex: candidate.index,
-          hand: candidate.hand,
-          distance,
-        })
-      }
+      if (matches.some((match) => match.index === candidate.index)) continue
+      const score = cost(slot, candidate.hand)
+      if (Number.isFinite(score)) enumerate(index + 1, [...matches, { slot, index: candidate.index }], total + score)
     }
   }
-
-  continuityMatches.sort((a, b) => a.distance - b.distance)
-  for (const match of continuityMatches) {
-    if (assignedHands[match.slot] || assignedCandidateIndexes.has(match.candidateIndex)) {
-      continue
-    }
-    assignedHands[match.slot] = match.hand
-    assignedCandidateIndexes.add(match.candidateIndex)
-  }
-
-  // MediaPipe can briefly invert both handedness labels in one frame. Only
-  // accept mismatched labels as a pair, when both anchors are fresh and each
-  // candidate is clearly closer to the opposite-label physical anchor.
-  const leftAnchor = previous.left
-  const rightAnchor = previous.right
-  const unassignedCandidates = usableCandidates.filter(
-    ({ index }) => !assignedCandidateIndexes.has(index),
-  )
-  if (
-    !assignedHands.left &&
-    !assignedHands.right &&
-    leftAnchor &&
-    rightAnchor &&
-    continuityIsActive(leftAnchor, now) &&
-    continuityIsActive(rightAnchor, now) &&
-    unassignedCandidates.length === 2
-  ) {
-    const leftSwap = unassignedCandidates.find(
-      ({ hand }) => physicalSlotForRawHandedness(hand.label) === 'right',
-    )
-    const rightSwap = unassignedCandidates.find(
-      ({ hand }) => physicalSlotForRawHandedness(hand.label) === 'left',
-    )
-    if (leftSwap && rightSwap && leftSwap.index !== rightSwap.index) {
-      const leftSwapDistance = distanceFromAnchor(leftSwap.hand, leftAnchor)
-      const leftLabeledDistance = distanceFromAnchor(leftSwap.hand, rightAnchor)
-      const rightSwapDistance = distanceFromAnchor(rightSwap.hand, rightAnchor)
-      const rightLabeledDistance = distanceFromAnchor(rightSwap.hand, leftAnchor)
-      if (
-        leftSwapDistance <= HAND_ASSIGNMENT_MAX_JUMP &&
-        rightSwapDistance <= HAND_ASSIGNMENT_MAX_JUMP &&
-        leftSwapDistance < leftLabeledDistance &&
-        rightSwapDistance < rightLabeledDistance
-      ) {
-        assignedHands.left = leftSwap.hand
-        assignedHands.right = rightSwap.hand
-        assignedCandidateIndexes.add(leftSwap.index)
-        assignedCandidateIndexes.add(rightSwap.index)
-      }
+  enumerate(0, [], 0)
+  options.sort((a, b) => a.cost - b.cost)
+  const best = options[0]
+  const next = options[1]
+  // At an ambiguous overlap, hold values rather than handing a control to the
+  // other person/hand. Fresh pickup follows if tracking was interrupted.
+  const ambiguous = best && next && best.matches.length > 0 &&
+    next.matches.length === best.matches.length && next.cost - best.cost < 0.018
+  if (best && !ambiguous) {
+    for (const match of best.matches) {
+      const candidate = usableCandidates.find(({ index }) => index === match.index)!
+      assignedHands[match.slot] = candidate.hand
+      assignedCandidateIndexes.add(candidate.index)
     }
   }
 
@@ -146,7 +122,9 @@ export function assignHandsToStableSlots(
     const matchingCandidate = usableCandidates.find(
       ({ hand, index }) =>
         !assignedCandidateIndexes.has(index) &&
-        physicalSlotForRawHandedness(hand.label) === slot,
+        physicalSlotForRawHandedness(hand.label) === slot &&
+        !active.some((other) => other !== slot && !assignedHands[other] &&
+          distanceFromAnchor(hand, previous[other]!) <= HAND_ASSIGNMENT_MAX_JUMP),
     )
     if (!matchingCandidate) continue
 
@@ -158,11 +136,18 @@ export function assignHandsToStableSlots(
   for (const slot of SLOTS) {
     const hand = assignedHands[slot]
     const anchor = previous[slot]
-    nextState[slot] = hand
-      ? { x: hand.x, y: hand.y, lastSeenAt: now, missingSince: null }
-      : anchor
-        ? { ...anchor, missingSince: anchor.missingSince ?? now }
-        : null
+    if (hand) {
+      const continuous = anchor && continuityIsActive(anchor, now) && anchor.missingSince === null
+      const dt = continuous ? Math.max(16, now - anchor.lastSeenAt) : 1
+      nextState[slot] = {
+        x: hand.x, y: hand.y, lastSeenAt: now, missingSince: null,
+        velocityX: continuous ? (hand.x - anchor.x) / dt : 0,
+        velocityY: continuous ? (hand.y - anchor.y) / dt : 0,
+        samples: continuous ? anchor.samples + 1 : 1,
+      }
+    } else {
+      nextState[slot] = anchor ? { ...anchor, missingSince: anchor.missingSince ?? now } : null
+    }
   }
 
   return {

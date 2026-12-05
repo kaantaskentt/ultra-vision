@@ -24,7 +24,10 @@ function hexBuffer(hex: string) {
 }
 
 vi.mock('@mediapipe/tasks-vision', () => ({
-  DrawingUtils: class {},
+  DrawingUtils: class {
+    drawConnectors() {}
+    drawLandmarks() {}
+  },
   FilesetResolver: { forVisionTasks: mediaPipe.resolveFileset },
   HandLandmarker: { HAND_CONNECTIONS: [], createFromOptions: mediaPipe.createHand },
   FaceLandmarker: { FACE_LANDMARKS_TESSELATION: [], createFromOptions: mediaPipe.createFace },
@@ -36,7 +39,10 @@ vi.mock('./lib/bundledDemo', () => ({
 
 type FakeAudioParam = {
   value: number
+  cancelScheduledValues: ReturnType<typeof vi.fn>
+  setValueCurveAtTime: ReturnType<typeof vi.fn>
   setTargetAtTime: ReturnType<typeof vi.fn>
+  setValueAtTime: ReturnType<typeof vi.fn>
 }
 
 class FakeMediaRecorder {
@@ -86,7 +92,7 @@ function createAudioCaptureStream() {
 }
 
 function audioParam(value = 0): FakeAudioParam {
-  return { value, setTargetAtTime: vi.fn() }
+  return { value, setTargetAtTime: vi.fn(), setValueAtTime: vi.fn(), cancelScheduledValues: vi.fn(), setValueCurveAtTime: vi.fn() }
 }
 
 class FakeAudioContext {
@@ -119,12 +125,16 @@ class FakeAudioContext {
     } as unknown as BiquadFilterNode
   }
 
+  createChannelSplitter() {
+    return { connect: vi.fn() } as unknown as ChannelSplitterNode
+  }
+
   createAnalyser() {
     return {
       fftSize: 0,
       smoothingTimeConstant: 0,
       frequencyBinCount: 32,
-      getByteFrequencyData: vi.fn(),
+      getFloatTimeDomainData: vi.fn(),
       connect: vi.fn(),
     } as unknown as AnalyserNode
   }
@@ -196,6 +206,7 @@ function click(element: Element) {
 
 async function flushPromises(count = 8) {
   for (let index = 0; index < count; index += 1) await Promise.resolve()
+  if (count >= 8) await vi.dynamicImportSettled()
 }
 
 describe('Ultra Vision camera-first DJ flow', () => {
@@ -341,8 +352,9 @@ describe('Ultra Vision camera-first DJ flow', () => {
   })
 
   async function loadDemoSet() {
+    await act(async () => click(buttonByName(container, 'Use your own tracks')))
     await act(async () => {
-      click(buttonByName(container, 'Use demo instead'))
+      click(buttonByName(container, 'Try demo tracks'))
       animationQueue.shift()?.(16)
       await flushPromises()
     })
@@ -361,21 +373,84 @@ describe('Ultra Vision camera-first DJ flow', () => {
     return play.mock.calls.length - playCallsBefore
   }
 
+  it('opens a playing demo with one click and never requests the camera', async () => {
+    await act(async () => {
+      click(buttonByName(container, 'Try demo now'))
+      animationQueue.shift()?.(16)
+      await flushPromises()
+    })
+    expect(container.querySelector('.uv-performance-workspace')).not.toBeNull()
+    expect(container.querySelector('audio')?.paused).toBe(false)
+    expect(getUserMedia).not.toHaveBeenCalled()
+    expect(buttonByName(container, 'Start camera').closest('.uv-camera-entry')).not.toBeNull()
+  })
+
+  it('starts and cancels the camera directly from the demo without interrupting music', async () => {
+    let resolveCamera!: (stream: MediaStream) => void
+    getUserMedia.mockReturnValueOnce(new Promise<MediaStream>((resolve) => { resolveCamera = resolve }))
+    await act(async () => {
+      click(buttonByName(container, 'Try demo now'))
+      animationQueue.shift()?.(16)
+      await flushPromises()
+    })
+    await act(async () => {
+      click(buttonByName(container, 'Start camera'))
+      await flushPromises()
+    })
+    expect(getUserMedia).toHaveBeenCalledOnce()
+    expect(buttonByName(container, 'Cancel camera').closest('.uv-camera-entry')).not.toBeNull()
+    await act(async () => click(buttonByName(container, 'Cancel camera')))
+    expect(buttonByName(container, 'Start camera')).toBeTruthy()
+    const { stream, track } = createStream()
+    await act(async () => { resolveCamera(stream); await flushPromises() })
+    expect(track.stop).toHaveBeenCalledOnce()
+    expect(container.querySelector('audio')?.paused).toBe(false)
+    expect(container.querySelector('.uv-performance-workspace')).not.toBeNull()
+  })
+
+  it('keeps performing when an earlier camera request finishes after the demo starts', async () => {
+    let resolveCamera!: (stream: MediaStream) => void
+    getUserMedia.mockReturnValueOnce(new Promise<MediaStream>((resolve) => { resolveCamera = resolve }))
+    await act(async () => {
+      click(buttonByName(container, 'Allow camera'))
+      await flushPromises()
+    })
+    await act(async () => {
+      click(buttonByName(container, 'Try demo now'))
+      animationQueue.shift()?.(16)
+      await flushPromises()
+    })
+    expect(container.querySelector('.uv-performance-workspace')).not.toBeNull()
+    await act(async () => { resolveCamera(createStream().stream); await flushPromises() })
+    expect(container.querySelector('.uv-performance-workspace')).not.toBeNull()
+    expect(container.querySelector('h1')?.textContent).toBe('Perform with your hands')
+  })
+
   it('starts with a centered, privacy-clear camera step', () => {
-    expect(container.querySelector('h1')?.textContent).toBe('Start with your camera')
+    expect(container.querySelector('h1')?.textContent).toBe('Your browser. Your DJ booth.')
     expect(container.querySelector('.uv-flow-progress button.active')?.textContent).toContain('Camera')
     expect(buttonByName(container, 'Allow camera')).toBeTruthy()
-    expect(buttonByName(container, 'Use demo instead')).toBeTruthy()
+    expect(buttonByName(container, 'Try demo now')).toBeTruthy()
     expect(container.textContent).toContain('No video leaves your browser')
     expect(container.querySelectorAll('video')).toHaveLength(1)
     expect(container.querySelector('.uv-track-loader')).toBeNull()
     expect(container.querySelector('.uv-performance-workspace')).toBeNull()
   })
 
-  it('opens the camera first, advances to tracks, and preserves the same camera element', async () => {
+  it('waits for two steady hands, then confirms before advancing with the same camera', async () => {
     const { stream } = createStream()
     getUserMedia.mockResolvedValue(stream)
-    const originalVideo = container.querySelector('video')
+    const originalVideo = container.querySelector('video')!
+    const hand = (x: number) => Array.from({ length: 21 }, (_, index) => ({ x, y: 0.5 - index * .01, z: 0 }))
+    const detectForVideo = vi.fn(() => ({ landmarks: [hand(.3)], handedness: [] }))
+    mediaPipe.createHand.mockResolvedValue({ detectForVideo, close: vi.fn() })
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
+    async function frame(time: number, hands: number) {
+      clock.mockReturnValue(time)
+      originalVideo.currentTime = time / 1_000
+      detectForVideo.mockReturnValue({ landmarks: [hand(.3), hand(.7)].slice(0, hands), handedness: [] })
+      await act(async () => animationQueue.shift()?.(time))
+    }
 
     await act(async () => {
       click(buttonByName(container, 'Allow camera'))
@@ -383,10 +458,30 @@ describe('Ultra Vision camera-first DJ flow', () => {
     })
 
     expect(getUserMedia).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('h1')?.textContent).toBe('Raise both hands')
+    expect(flowStepButton(container, 'Load Tracks').disabled).toBe(true)
+    expect(container.textContent).toContain('0 of 2 hands detected')
+    await frame(100, 1)
+    expect(container.textContent).toContain('1 of 2 hands detected')
+    await frame(200, 2)
+    await frame(400, 1)
+    await frame(500, 2)
+    await frame(700, 2)
+    expect(container.querySelector('h1')?.textContent).toBe('Raise both hands')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await frame(1_000, 2)
+      expect(container.querySelector('.uv-hand-check[data-confirmed="true"]')?.textContent).toBe('Hand tracking ready')
+      expect(container.querySelector('h1')?.textContent).toBe('Hands detected')
+      await act(async () => { vi.advanceTimersByTime(800); await flushPromises() })
+    } finally {
+      vi.useRealTimers()
+    }
     expect(container.querySelector('h1')?.textContent).toBe('Load your tracks')
     expect(container.querySelector('video')).toBe(originalVideo)
     expect(container.textContent).toContain('Camera ready')
     expect(container.textContent).toContain('Deck B is optional')
+    expect(document.activeElement).toBe(container.querySelector('h1'))
   })
 
   it('uses the trusted Start performance click to unlock sound and syncs reversibly', async () => {
@@ -415,7 +510,7 @@ describe('Ultra Vision camera-first DJ flow', () => {
     if (!sync) throw new Error('BPM Sync was not rendered.')
     await act(async () => click(sync))
     expect(sync.getAttribute('aria-pressed')).toBe('true')
-    expect(sync.textContent).toContain('LOCKED')
+    expect(sync.textContent).toContain('MATCHED')
     expect(sync.getAttribute('title')).toContain('Deck B follows Deck A at 120.0 BPM')
     await act(async () => click(sync))
     expect(sync.getAttribute('aria-pressed')).toBe('false')
@@ -611,6 +706,25 @@ describe('Ultra Vision camera-first DJ flow', () => {
       await flushPromises()
     })
     expect(container.querySelector('.uv-track-slot.deck-b')?.textContent).toContain('Kaan Track 7')
+
+    await act(async () => {
+      click(buttonByName(container, 'Vision'))
+      await flushPromises()
+    })
+    await act(async () => {
+      click(buttonByName(container, 'DJ Room'))
+      await flushPromises()
+    })
+    await act(async () => click(buttonByName(container, 'Use your own tracks')))
+    expect(container.querySelectorAll('.uv-local-crate li')).toHaveLength(10)
+    await act(async () => click(container.querySelector('button[aria-label="Remove Kaan Track 4 from crate"]')!))
+    expect(container.querySelectorAll('.uv-local-crate li')).toHaveLength(9)
+    expect(container.querySelector('.uv-track-slot.deck-a')?.textContent).toContain('Kaan Track 4')
+    const nextInput = container.querySelector<HTMLInputElement>('input[type="file"][multiple]')!
+    Object.defineProperty(nextInput, 'files', { configurable: true, value: [files[0], files[10]] })
+    await act(async () => nextInput.dispatchEvent(new Event('change', { bubbles: true })))
+    expect(container.querySelectorAll('.uv-local-crate li')).toHaveLength(10)
+    expect(container.querySelector('button[aria-label="Load Kaan Track 11 into Deck B"]')).toBeTruthy()
   })
 
   it('shows an honest, cancellable Demo Air Mix rail without claiming phrase lock', async () => {
@@ -650,7 +764,7 @@ describe('Ultra Vision camera-first DJ flow', () => {
     })
     expect(container.querySelector('.uv-air-mix-rail')).toBeTruthy()
 
-    await act(async () => click(buttonByName(container, 'Vision')))
+    await act(async () => { click(buttonByName(container, 'Vision')); await vi.dynamicImportSettled() })
     await act(async () => click(buttonByName(container, 'DJ Room')))
 
     expect(container.querySelector('.uv-air-mix-rail')).toBeNull()
@@ -693,21 +807,24 @@ describe('Ultra Vision camera-first DJ flow', () => {
       await flushPromises()
     })
 
-    const dialog = container.querySelector<HTMLDialogElement>('dialog')
+    const dialog = container.querySelector<HTMLDialogElement>('.uv-replay-sheet')
     expect(buttonByName(container, 'Vision')?.disabled).toBe(false)
     expect(dialog?.open).toBe(true)
     expect(dialog?.textContent).toContain('Your master mix is ready')
-    expect(dialog?.textContent).toContain('Audio-only master mix · stays on this device.')
+    expect(dialog?.textContent).toContain('Audio only. Save a copy before closing this tab.')
     expect(dialog?.querySelector('audio[controls]')).toBeTruthy()
     expect(dialog?.querySelector<HTMLAnchorElement>('a[download]')?.textContent).toContain('Download')
 
     await act(async () => click(buttonByName(container, 'Keep for this tab')))
     expect(dialog?.open).toBe(false)
+    await act(async () => click(buttonByName(container, 'Vision')))
+    await act(async () => click(buttonByName(container, 'DJ Room')))
+    expect(container.querySelector('.uv-replay-sheet')).toBeNull()
     await act(async () => click(buttonByName(container, 'Replay')))
-    expect(dialog?.open).toBe(true)
+    expect(container.querySelector<HTMLDialogElement>('.uv-replay-sheet')?.open).toBe(true)
 
     await act(async () => click(buttonByName(container, 'Discard')))
-    expect(container.querySelector('dialog')).toBeNull()
+    expect(container.querySelector('.uv-replay-sheet')).toBeNull()
   })
 
   it('shows a recoverable camera error and retries without losing the flow', async () => {
@@ -727,21 +844,19 @@ describe('Ultra Vision camera-first DJ flow', () => {
       click(buttonByName(container, 'Retry camera'))
       await flushPromises()
     })
-    expect(container.querySelector('h1')?.textContent).toBe('Load your tracks')
+    expect(container.querySelector('h1')?.textContent).toBe('Raise both hands')
     expect(getUserMedia).toHaveBeenCalledTimes(2)
 
-    await act(async () => click(flowStepButton(container, 'Camera')))
-    await act(async () => click(buttonByName(container, 'Continue to tracks')))
+    await act(async () => click(buttonByName(container, 'Continue without camera')))
     expect(container.querySelector('h1')?.textContent).toBe('Load your tracks')
-    await act(async () => click(buttonByName(container, 'Vision')))
-    await act(async () => click(buttonByName(container, 'Stop camera')))
+    expect(container.textContent).toContain('Manual demo mode')
     expect(track.stop).toHaveBeenCalledTimes(1)
   })
 
   it('keeps one camera stream alive when moving between DJ Room and Vision', async () => {
     const { stream, track } = createStream()
     getUserMedia.mockResolvedValue(stream)
-    await act(async () => click(buttonByName(container, 'Vision')))
+    await act(async () => { click(buttonByName(container, 'Vision')); await vi.dynamicImportSettled() })
     await act(async () => {
       click(buttonByName(container, 'Start camera'))
       await flushPromises()
@@ -752,7 +867,7 @@ describe('Ultra Vision camera-first DJ flow', () => {
     expect(getUserMedia).toHaveBeenCalledTimes(1)
     expect(container.textContent).toContain('Camera ready')
 
-    await act(async () => click(buttonByName(container, 'Vision')))
+    await act(async () => { click(buttonByName(container, 'Vision')); await vi.dynamicImportSettled() })
     await act(async () => click(buttonByName(container, 'Stop camera')))
     expect(track.stop).toHaveBeenCalledTimes(1)
   })
@@ -767,7 +882,7 @@ describe('Ultra Vision camera-first DJ flow', () => {
     )
 
     await act(async () => {
-      click(buttonByName(container, 'Use demo instead'))
+      click(buttonByName(container, 'Try demo now'))
       animationQueue.shift()?.(16)
       await flushPromises()
     })

@@ -22,7 +22,10 @@ type Mixer = ReturnType<typeof useDjMixer>
 
 type FakeAudioParam = {
   value: number
+  cancelScheduledValues: ReturnType<typeof vi.fn>
+  setValueCurveAtTime: ReturnType<typeof vi.fn>
   setTargetAtTime: ReturnType<typeof vi.fn>
+  setValueAtTime: ReturnType<typeof vi.fn>
 }
 
 type FakeFilter = {
@@ -41,7 +44,7 @@ type FakeAnalyser = {
   fftSize: number
   smoothingTimeConstant: number
   frequencyBinCount: number
-  getByteFrequencyData: ReturnType<typeof vi.fn>
+  getFloatTimeDomainData: ReturnType<typeof vi.fn>
   connect: ReturnType<typeof vi.fn>
 }
 
@@ -61,7 +64,7 @@ type FakeMediaDestination = {
 }
 
 function createAudioParam(value = 0): FakeAudioParam {
-  return { value, setTargetAtTime: vi.fn() }
+  return { value, setTargetAtTime: vi.fn(), setValueAtTime: vi.fn(), cancelScheduledValues: vi.fn(), setValueCurveAtTime: vi.fn() }
 }
 
 class FakeAudioContext {
@@ -125,12 +128,16 @@ class FakeAudioContext {
     return filter as unknown as BiquadFilterNode
   }
 
+  createChannelSplitter() {
+    return { connect: vi.fn() } as unknown as ChannelSplitterNode
+  }
+
   createAnalyser() {
     const analyser: FakeAnalyser = {
       fftSize: 0,
       smoothingTimeConstant: 0,
       frequencyBinCount: 32,
-      getByteFrequencyData: vi.fn(),
+      getFloatTimeDomainData: vi.fn(),
       connect: vi.fn(),
     }
     this.analysers.push(analyser)
@@ -359,19 +366,19 @@ describe('DJ mixer filter gesture integration', () => {
       vi.advanceTimersByTime(80)
       current.handleGestureFrame(openHand((-25 * Math.PI) / 180, { fingers: 2 }))
     })
-    expect(current.decks.a.filter).toBe(70)
+    expect(current.decks.a.filter).toBe(73)
     expect(current.gestureStatus).toContain('close fist to return to 50%')
 
     await act(async () => {
       vi.advanceTimersByTime(80)
       current.handleGestureFrame(closedHand((-25 * Math.PI) / 180))
     })
-    expect(current.decks.a.filter).toBe(70)
+    expect(current.decks.a.filter).toBe(73)
     expect(current.gestureStatus).toBe('Keep your fist closed to release')
 
     const context = FakeAudioContext.instances[0]
-    const moved = bipolarFilterFrequencies(70)
-    const movedQ = bipolarFilterResonance(70)
+    const moved = bipolarFilterFrequencies(73)
+    const movedQ = bipolarFilterResonance(73)
     expect(context.filters[0].frequency.setTargetAtTime).toHaveBeenLastCalledWith(
       moved.highpass,
       4,
@@ -458,6 +465,119 @@ describe('DJ mixer filter gesture integration', () => {
     expect(current.decks.a.volume).toBe(heldVolume)
   })
 
+  it('ignores sideways movement, finger movement and rotation for volume; only wrist height changes it', async () => {
+    await act(async () => { current.setDeckVolume('a', 50); current.setDeckFilter('a', 50) })
+    for (let frame = 0; frame < 8; frame++) {
+      await act(async () => {
+        vi.advanceTimersByTime(80)
+        current.handleHandsFrame([
+          { ...trackedHand('Left'), x: .2 + frame * .04, y: .5 - frame * .025, controlY: .6, wristAngle: frame * .1 },
+          { ...trackedHand('Right'), x: .8 - frame * .04, y: .5, wristAngle: 0 },
+        ])
+      })
+      expect(current.decks.a.volume).toBe(50)
+      expect(current.decks.a.filter).toBe(50)
+      expect(current.trackedHands.left?.label).toBe('Right')
+      expect(current.trackedHands.right?.label).toBe('Left')
+      expect(current.performanceControls).toEqual({ volume: true, filter: true })
+    }
+    await act(async () => {
+      vi.advanceTimersByTime(80)
+      current.handleHandsFrame([
+        { ...trackedHand('Left'), x: .52, y: .3, controlY: .4 },
+        { ...trackedHand('Right'), x: .48, y: .5, wristAngle: 0 },
+      ])
+    })
+    // A deliberate wrist move is audible in the first sample but still eases in.
+    expect(current.decks.a.volume).toBeGreaterThan(65)
+    expect(current.decks.a.volume).toBeLessThan(73)
+    expect(current.decks.a.filter).toBe(50)
+  })
+
+  it('returns to the pickup value and preserves control through a two-finger sample', async () => {
+    const frame = (height: number, angle: number, fingers = 5) => current.handleHandsFrame([
+      trackedHand('Left', { y: height, fingers }),
+      trackedHand('Right', { wristAngle: angle, fingers }),
+    ])
+    await act(async () => {
+      current.setDeckVolume('a', 60)
+      current.setDeckFilter('a', 50)
+      frame(0.5, 0)
+      vi.advanceTimersByTime(60)
+      frame(0.35, 0.45, 2)
+    })
+    expect(current.decks.a.volume).toBeGreaterThan(60)
+    expect(current.decks.a.filter).toBeGreaterThan(50)
+    await act(async () => {
+      for (let index = 0; index < 12; index += 1) {
+        vi.advanceTimersByTime(40)
+        frame(0.5, 0)
+      }
+    })
+    expect(current.decks.a.volume).toBe(60)
+    expect(current.decks.a.filter).toBe(50)
+  })
+
+  it('re-anchors on sensitivity changes and lets a manual move own just its axis', async () => {
+    const frame = (height: number, angle: number, fingers = 5) => current.handleHandsFrame([
+      trackedHand('Left', { y: height, fingers }),
+      trackedHand('Right', { wristAngle: angle }),
+    ])
+    await act(async () => {
+      current.setDeckVolume('a', 55)
+      frame(0.5, 0)
+      vi.advanceTimersByTime(80)
+      frame(0.35, 0.45)
+    })
+    const { volume, filter } = current.decks.a
+    await act(async () => {
+      current.setGestureSensitivity('responsive')
+      vi.advanceTimersByTime(80)
+      frame(0.35, 0.45)
+    })
+    expect(current.decks.a).toMatchObject({ volume, filter })
+    await act(async () => {
+      current.claimManualControl('volume', 'a')
+      current.setDeckVolume('a', 25)
+      vi.advanceTimersByTime(80)
+      frame(0.2, 0.85)
+    })
+    expect(current.decks.a.volume).toBe(25)
+    expect(current.decks.a.filter).toBeGreaterThan(filter)
+    await act(async () => {
+      vi.advanceTimersByTime(40)
+      frame(0.2, 0.85, 0)
+      vi.advanceTimersByTime(40)
+      frame(0.2, 0.85)
+    })
+    expect(current.decks.a.volume).toBe(25)
+  })
+
+  it('preserves a manual override through occlusion until the hand releases', async () => {
+    const frame = (height: number, fingers = 5) => [trackedHand('Left', { y: height, fingers })]
+    await act(async () => {
+      current.handleHandsFrame(frame(0.5))
+      current.claimManualControl('volume', 'a')
+      current.setDeckVolume('a', 48)
+      vi.advanceTimersByTime(40)
+      current.handleHandsFrame([])
+      vi.advanceTimersByTime(40)
+      current.handleHandsFrame(frame(0.4))
+      vi.advanceTimersByTime(40)
+      current.handleHandsFrame(frame(0.3))
+    })
+    expect(current.decks.a.volume).toBe(48)
+    await act(async () => {
+      vi.advanceTimersByTime(40)
+      current.handleHandsFrame(frame(0.3, 0))
+      vi.advanceTimersByTime(40)
+      current.handleHandsFrame(frame(0.3))
+      vi.advanceTimersByTime(70)
+      current.handleHandsFrame(frame(0.2))
+    })
+    expect(current.decks.a.volume).toBeGreaterThan(48)
+  })
+
   it('swaps detector ownership without changing the left-volume and right-filter product labels', async () => {
     await act(async () => {
       current.setDeckVolume('a', DJ_NEUTRAL_VALUES.volume)
@@ -501,6 +621,95 @@ describe('DJ mixer filter gesture integration', () => {
     expect(current.decks.b.analysisStatus).toBe(
       'Large track ready · beat overview skipped',
     )
+  })
+
+  it('preserves tapped tempo through late decoding and keeps the retimed grid unverified', async () => {
+    const sampleRate = 44_100
+    const samples = new Float32Array(sampleRate * 10)
+    for (let beat = 0; beat < 20; beat += 1) {
+      const start = Math.floor(beat * sampleRate * 0.5)
+      for (let index = 0; index < 1_024; index += 1) samples[start + index] = 1 - index / 1_024
+    }
+    const buffer = {
+      sampleRate, length: samples.length, duration: 10, numberOfChannels: 1,
+      getChannelData: () => samples,
+    } as unknown as AudioBuffer
+    let resolveDecode!: (buffer: AudioBuffer) => void
+    const decode = vi.fn().mockResolvedValue(buffer).mockImplementationOnce(() => new Promise<AudioBuffer>((resolve) => { resolveDecode = resolve }))
+    Object.defineProperty(FakeAudioContext.prototype, 'decodeAudioData', { configurable: true, value: decode })
+    try {
+      const file = new File(['encoded'], 'local.wav', { type: 'audio/wav' })
+      Object.defineProperty(file, 'arrayBuffer', { value: async () => new ArrayBuffer(8) })
+      let loading!: Promise<boolean>
+      await act(async () => {
+        current.setAudioElement('b', createAudioElement())
+        loading = current.loadFile('b', file)
+        for (let index = 0; index < 10; index += 1) await Promise.resolve()
+      })
+      expect(decode).toHaveBeenCalledOnce()
+      await act(async () => {
+        current.tapTempo('b')
+        vi.advanceTimersByTime(400)
+        current.tapTempo('b')
+        vi.advanceTimersByTime(400)
+        current.tapTempo('b')
+      })
+      expect(current.decks.b.bpm).toBe(150)
+      // The worker-less path imports the analysis module asynchronously.
+      vi.useRealTimers()
+      await act(async () => {
+        resolveDecode(buffer)
+        expect(await loading).toBe(true)
+      })
+      await vi.waitFor(async () => {
+        await act(async () => {})
+        expect(current.decks.b.overview.length).toBeGreaterThan(0)
+      })
+      expect(decode).toHaveBeenCalledOnce()
+      expect(current.decks.b.bpm).toBe(150)
+      expect(current.decks.b.bpmStatus).toBe('150 BPM tapped')
+      expect(current.decks.b.beatGridConfidence).toBe(0)
+      expect(current.decks.b.beats[1].timeSeconds - current.decks.b.beats[0].timeSeconds).toBeCloseTo(0.4)
+      vi.useFakeTimers()
+      await act(async () => {
+        vi.advanceTimersByTime(5_000)
+        current.tapTempo('b')
+      })
+      expect(current.decks.b.bpm).toBe(150)
+      expect(current.decks.b.bpmStatus).toBe('Keep tapping on the beat')
+    } finally {
+      Reflect.deleteProperty(FakeAudioContext.prototype, 'decodeAudioData')
+    }
+  })
+
+  it('skips an obsolete queued import and retains metadata when analysis fails', async () => {
+    const decode = vi.fn().mockRejectedValue(new DOMException('Invalid audio', 'EncodingError'))
+    Object.defineProperty(FakeAudioContext.prototype, 'decodeAudioData', { configurable: true, value: decode })
+    try {
+      const makeFile = (name: string) => {
+        const file = new File(['encoded'], name, { type: 'audio/wav' })
+        Object.defineProperty(file, 'arrayBuffer', { value: vi.fn(async () => new ArrayBuffer(8)) })
+        return file
+      }
+      const replaced = makeFile('obsolete.wav')
+      const currentFile = makeFile('current.wav')
+      await act(async () => {
+        current.setAudioElement('b', createAudioElement())
+        await Promise.all([current.loadFile('b', replaced), current.loadFile('b', currentFile)])
+      })
+      expect(replaced.arrayBuffer).not.toHaveBeenCalled()
+      expect(currentFile.arrayBuffer).toHaveBeenCalledOnce()
+      expect(decode).toHaveBeenCalledOnce()
+      expect(current.decks.b).toMatchObject({
+        loaded: true,
+        name: 'current',
+        bpm: null,
+        bpmStatus: 'Tap BPM to set tempo',
+        beatGridConfidence: 0,
+      })
+    } finally {
+      Reflect.deleteProperty(FakeAudioContext.prototype, 'decodeAudioData')
+    }
   })
 
   it('ignores dual-hand frames on Tracks and enables them only for Perform', async () => {
@@ -960,7 +1169,7 @@ describe('DJ mixer filter gesture integration', () => {
       vi.advanceTimersByTime(80)
       current.handleGestureFrame(openHand(0, { fingers: 2, y: 0.35 }))
     })
-    expect(current.decks.a.volume).toBe(92)
+    expect(current.decks.a.volume).toBe(90)
 
     await act(async () => {
       vi.advanceTimersByTime(80)
@@ -968,12 +1177,12 @@ describe('DJ mixer filter gesture integration', () => {
       vi.advanceTimersByTime(GESTURE_CLUTCH_FIST_RELEASE_MS)
       current.handleGestureFrame(closedHand())
     })
-    expect(current.decks.a.volume).toBe(92)
-    expect(current.gestureStatus).toBe('Deck A level locked at 92%')
+    expect(current.decks.a.volume).toBe(90)
+    expect(current.gestureStatus).toBe('Deck A level locked at 90%')
 
     const context = FakeAudioContext.instances[0]
     expect(context.gains[0].gain.setTargetAtTime).toHaveBeenLastCalledWith(
-      channelGainFromPercent(92),
+      channelGainFromPercent(90),
       4,
       0.045,
     )
@@ -1220,18 +1429,22 @@ describe('DJ mixer meter lifecycle', () => {
     expect(animationFrames.size).toBe(1)
 
     const context = FakeAudioContext.instances[0]
-    expect(context.analysers).toHaveLength(2)
-    for (const analyser of context.analysers) {
-      analyser.getByteFrequencyData.mockImplementation((bins: Uint8Array) => bins.fill(255))
+    expect(context.analysers).toHaveLength(4)
+    // Signal on only one channel must still register at full scale.
+    for (const analyser of [context.analysers[1], context.analysers[3]]) {
+      analyser.getFloatTimeDomainData.mockImplementation((samples: Float32Array) => samples.fill(-1))
+    }
+    for (const analyser of [context.analysers[0], context.analysers[2]]) {
+      analyser.getFloatTimeDomainData.mockImplementation((samples: Float32Array) => samples.fill(0))
     }
     runNextAnimationFrame(40)
-    expect(context.analysers.every((analyser) => analyser.getByteFrequencyData.mock.calls.length === 0)).toBe(
+    expect(context.analysers.every((analyser) => analyser.getFloatTimeDomainData.mock.calls.length === 0)).toBe(
       true,
     )
     expect(animationFrames.size).toBe(1)
 
     runNextAnimationFrame(100)
-    expect(context.analysers.every((analyser) => analyser.getByteFrequencyData.mock.calls.length === 1)).toBe(
+    expect(context.analysers.every((analyser) => analyser.getFloatTimeDomainData.mock.calls.length === 1)).toBe(
       true,
     )
     expect(current.decks.a.audioLevel).toBe(100)
@@ -1267,7 +1480,7 @@ describe('DJ mixer meter lifecycle', () => {
     expect(animationFrames.size).toBe(1)
 
     runNextAnimationFrame(100)
-    expect(FakeAudioContext.instances[0].analysers[0].getByteFrequencyData).toHaveBeenCalledOnce()
+    expect(FakeAudioContext.instances[0].analysers[0].getFloatTimeDomainData).toHaveBeenCalledOnce()
 
     setDocumentHidden(true)
     await act(async () => current.togglePlayback('a'))

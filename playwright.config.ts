@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
 
 const isCi = Boolean(process.env.CI)
+const testPort = Number(process.env.UV_TEST_PORT ?? 4173)
+const testUrl = `http://127.0.0.1:${testPort}`
 const openPalmFixture = fileURLToPath(
   new URL('./e2e/fixtures/open-palm.y4m', import.meta.url),
 )
@@ -21,6 +23,7 @@ export default defineConfig({
     '**/first-mix-mobile.spec.ts',
     '**/open-palm-gesture.spec.ts',
     '**/accessibility.spec.ts',
+    '**/performance-polish.spec.ts',
   ],
   fullyParallel: false,
   workers: 1,
@@ -33,7 +36,7 @@ export default defineConfig({
   reporter: isCi ? [['line'], ['github']] : 'line',
   outputDir: 'output/playwright/test-results',
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: testUrl,
     actionTimeout: 30_000,
     navigationTimeout: 45_000,
     screenshot: 'only-on-failure',
@@ -70,7 +73,7 @@ export default defineConfig({
     },
     {
       name: 'chromium-accessibility',
-      testMatch: '**/accessibility.spec.ts',
+      testMatch: ['**/accessibility.spec.ts', '**/performance-polish.spec.ts'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1280, height: 720 },
@@ -78,8 +81,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run build && npm run preview -- --host 127.0.0.1 --port 4173 --strictPort',
-    url: 'http://127.0.0.1:4173',
+    command: `${process.env.UV_USE_EXISTING_BUILD === '1' ? '' : 'npm run build && '}npm run preview -- --host 127.0.0.1 --port ${testPort} --strictPort`,
+    url: testUrl,
     reuseExistingServer: false,
     timeout: 180_000,
   },

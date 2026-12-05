@@ -102,6 +102,8 @@ export function CameraStage({
   overlay,
   objectPosition = { x: 0.5, y: 0.5 },
   onGeometryChange,
+  fit = 'cover',
+  idleContent,
 }: {
   status: CameraStatus
   message: string
@@ -112,6 +114,8 @@ export function CameraStage({
   overlay?: ReactNode
   objectPosition?: Readonly<{ x: number; y: number }>
   onGeometryChange?: (geometry: CameraCoverGeometry) => void
+  fit?: 'cover' | 'contain'
+  idleContent?: ReactNode
 }) {
   const isRunning = status === 'running'
   const isLoading = status === 'loading'
@@ -143,6 +147,7 @@ export function CameraStage({
         stageHeight,
         objectPositionX,
         objectPositionY,
+        fit,
       })
     }
 
@@ -161,7 +166,7 @@ export function CameraStage({
       video.removeEventListener('resize', updateGeometry)
       video.removeEventListener('loadedmetadata', updateGeometry)
     }
-  }, [objectPositionX, objectPositionY, onGeometryChange])
+  }, [fit, objectPositionX, objectPositionY, onGeometryChange])
 
   return (
     <div
@@ -177,7 +182,7 @@ export function CameraStage({
       <video
         ref={handleVideoElement}
         className="camera-feed"
-        style={{ objectPosition: mediaObjectPosition }}
+        style={{ objectPosition: mediaObjectPosition, objectFit: fit }}
         playsInline
         muted
         aria-hidden="true"
@@ -186,7 +191,7 @@ export function CameraStage({
       <canvas
         ref={setCanvasElement}
         className="camera-overlay"
-        style={{ objectPosition: mediaObjectPosition }}
+        style={{ objectPosition: mediaObjectPosition, objectFit: fit }}
         aria-hidden="true"
       />
       <div className="stage-corners" aria-hidden="true" />
@@ -200,7 +205,7 @@ export function CameraStage({
               ? 'Camera error'
               : 'Camera off'}
       </div>
-      {status === 'idle' || status === 'error' ? (
+      {status === 'idle' && idleContent ? idleContent : status === 'idle' || status === 'error' ? (
         <div className="camera-empty">
           <Camera aria-hidden="true" />
           <strong>{status === 'error' ? 'Camera needs attention' : 'Camera off'}</strong>
@@ -259,7 +264,7 @@ export function PrivacyFooter() {
     <footer className="app-footer">
       <span>
         <ShieldCheck aria-hidden="true" />
-        Local first. Camera frames and media stay in this browser tab.
+        Camera and audio processing happen in this tab.
       </span>
       <a href="https://github.com/kaantaskentt/ultra-vision">View source</a>
     </footer>

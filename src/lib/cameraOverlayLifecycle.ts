@@ -2,6 +2,7 @@ export type CameraOverlayLifecycle<TCanvas, TDrawing> = {
   canvas: TCanvas | null
   drawing: TDrawing | null
   lastVideoTime: number
+  lastObservedVideoTime: number
 }
 
 export function createCameraOverlayLifecycle<TCanvas, TDrawing>(): CameraOverlayLifecycle<
@@ -12,6 +13,7 @@ export function createCameraOverlayLifecycle<TCanvas, TDrawing>(): CameraOverlay
     canvas: null,
     drawing: null,
     lastVideoTime: -1,
+    lastObservedVideoTime: -1,
   }
 }
 
@@ -31,6 +33,7 @@ export function resetCameraOverlayFrame<TCanvas, TDrawing>(
 ) {
   lifecycle.drawing = null
   lifecycle.lastVideoTime = -1
+  lifecycle.lastObservedVideoTime = -1
 }
 
 export function claimCameraVideoFrame<TCanvas, TDrawing>(

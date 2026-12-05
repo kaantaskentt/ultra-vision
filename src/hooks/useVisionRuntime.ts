@@ -27,6 +27,7 @@ import {
   createVideoElementLifecycle,
 } from '../lib/videoElementLifecycle'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { waitForCameraPlayback } from '../lib/cameraPlayback'
 
 export type CameraStatus = 'idle' | 'loading' | 'running' | 'error'
 
@@ -34,7 +35,7 @@ type VisionRuntimeOptions = {
   enableFace: boolean
   targetColor: TargetColor
   onGestureFrame: (frame: GestureFrame) => void
-  onHandsFrame?: (hands: HandSummary[]) => void
+  onHandsFrame?: (hands: HandSummary[], sampleTime: number) => void
 }
 
 export const VISION_WASM_ROOT = '/vendor/mediapipe/tasks-vision/0.10.35/wasm'
@@ -188,6 +189,9 @@ export function cameraErrorMessage(
   if (errorName === 'AbortError') {
     return 'Camera startup was interrupted. Check the connection, then try again.'
   }
+  if (errorName === 'TimeoutError') {
+    return 'The camera connected, but its video did not start. Retry the camera or continue without it.'
+  }
   if (errorName === 'OverconstrainedError') {
     return 'This camera cannot provide the requested video settings. Try another camera or refresh.'
   }
@@ -204,45 +208,50 @@ export function cameraErrorMessage(
   return 'The camera could not start. Refresh the page and try again.'
 }
 
+async function withVisionDelegate<T>(create: (delegate: 'GPU' | 'CPU') => Promise<T>) {
+  if (typeof WebGL2RenderingContext !== 'undefined') {
+    const gl = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true })
+    if (gl) {
+      const info = gl.getExtension('WEBGL_debug_renderer_info')
+      const renderer = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : ''
+      gl.getExtension('WEBGL_lose_context')?.loseContext()
+      // Software WebGL can accept a GPU delegate while making inference much
+      // slower than native CPU inference. The renderer name stays in this tab.
+      if (!/swiftshader|llvmpipe|softpipe|software rasterizer|basic render driver/i.test(renderer)) {
+        try {
+          return await create('GPU')
+        } catch {
+          // Retry with native CPU inference if the GPU graph fails to initialize.
+        }
+      }
+    }
+  }
+  return create('CPU')
+}
+
 async function createHandLandmarker(tasks: VisionTasksModule, vision: VisionFileset) {
   const modelAssetBuffer = await getVerifiedVisionModel(HAND_MODEL)
-  const options = {
-    baseOptions: { modelAssetBuffer: modelAssetBuffer.slice(), delegate: 'GPU' as const },
+  return withVisionDelegate((delegate) => tasks.HandLandmarker.createFromOptions(vision, {
+    baseOptions: { modelAssetBuffer: modelAssetBuffer.slice(), delegate },
     runningMode: 'VIDEO' as const,
     numHands: 2,
     minHandDetectionConfidence: 0.38,
     minHandPresenceConfidence: 0.38,
     minTrackingConfidence: 0.38,
-  }
-  try {
-    return await tasks.HandLandmarker.createFromOptions(vision, options)
-  } catch {
-    return tasks.HandLandmarker.createFromOptions(vision, {
-      ...options,
-      baseOptions: { modelAssetBuffer: modelAssetBuffer.slice(), delegate: 'CPU' },
-    })
-  }
+  }))
 }
 
 async function createFaceLandmarker(tasks: VisionTasksModule, vision: VisionFileset) {
   const modelAssetBuffer = await getVerifiedVisionModel(FACE_MODEL)
-  const options = {
-    baseOptions: { modelAssetBuffer: modelAssetBuffer.slice(), delegate: 'GPU' as const },
+  return withVisionDelegate((delegate) => tasks.FaceLandmarker.createFromOptions(vision, {
+    baseOptions: { modelAssetBuffer: modelAssetBuffer.slice(), delegate },
     runningMode: 'VIDEO' as const,
     numFaces: 1,
     minFaceDetectionConfidence: 0.42,
     minFacePresenceConfidence: 0.42,
     minTrackingConfidence: 0.42,
     outputFaceBlendshapes: true,
-  }
-  try {
-    return await tasks.FaceLandmarker.createFromOptions(vision, options)
-  } catch {
-    return tasks.FaceLandmarker.createFromOptions(vision, {
-      ...options,
-      baseOptions: { modelAssetBuffer: modelAssetBuffer.slice(), delegate: 'CPU' },
-    })
-  }
+  }))
 }
 
 export function useVisionRuntime({
@@ -274,12 +283,15 @@ export function useVisionRuntime({
   const previousGrayRef = useRef<Uint8ClampedArray | null>(null)
   const lastFrameAtRef = useRef(performance.now())
   const lastVideoAdvanceAtRef = useRef(performance.now())
+  const lastLoopCompletedAtRef = useRef(performance.now())
   const lastInferenceAtRef = useRef(Number.NEGATIVE_INFINITY)
+  const nextInferenceAtRef = useRef(Number.NEGATIVE_INFINITY)
   const lastUiUpdateRef = useRef(0)
   const frameCountRef = useRef(0)
   const runningRef = useRef(false)
   const loadingRef = useRef(false)
   const startRequestRef = useRef(0)
+  const playbackAbortRef = useRef<AbortController | null>(null)
   const disposedRef = useRef(false)
   const targetColorRef = useRef(targetColor)
   const enableFaceRef = useRef(enableFace)
@@ -345,6 +357,9 @@ export function useVisionRuntime({
             throw new Error('Vision runtime was closed.')
           }
           faceLandmarkerRef.current = landmarker
+          // Initializing the optional model can synchronously block the main
+          // thread. Give the camera a fresh observation window afterwards.
+          lastVideoAdvanceAtRef.current = performance.now()
           return landmarker
         })
         .finally(() => {
@@ -395,6 +410,7 @@ export function useVisionRuntime({
   const setCanvasElement = useCallback((element: HTMLCanvasElement | null) => {
     if (overlayLifecycleRef.current.canvas !== element) {
       lastInferenceAtRef.current = Number.NEGATIVE_INFINITY
+      nextInferenceAtRef.current = Number.NEGATIVE_INFINITY
     }
     attachCameraOverlayCanvas(overlayLifecycleRef.current, element)
   }, [])
@@ -413,6 +429,8 @@ export function useVisionRuntime({
 
   const teardown = useCallback((updateState: boolean) => {
     startRequestRef.current += 1
+    playbackAbortRef.current?.abort()
+    playbackAbortRef.current = null
     runningRef.current = false
     loadingRef.current = false
     if (animationRef.current !== null) cancelAnimationFrame(animationRef.current)
@@ -439,7 +457,7 @@ export function useVisionRuntime({
         wristAngle: 0,
         openFingers: 0,
       })
-      handsCallbackRef.current?.([])
+      handsCallbackRef.current?.([], performance.now())
       setStatus('idle')
       setMessage('Camera is off. Processing begins only when you start it.')
       setAnalysis(createEmptyAnalysis(targetColorRef.current))
@@ -462,7 +480,7 @@ export function useVisionRuntime({
           wristAngle: 0,
           openFingers: 0,
         })
-        handsCallbackRef.current?.([])
+        handsCallbackRef.current?.([], performance.now())
         setStatus('error')
         setMessage(
           'The camera stopped unexpectedly. Reconnect or re-enable it, then start the camera again.',
@@ -479,6 +497,15 @@ export function useVisionRuntime({
 
   const setVideoElement = useCallback(
     (element: HTMLVideoElement | null) => {
+      if (videoLifecycleRef.current.element !== element) {
+        playbackAbortRef.current?.abort()
+        // A new video element needs time to attach to the existing stream.
+        // Loading another screen is not evidence that the camera has frozen.
+        lastVideoAdvanceAtRef.current = performance.now()
+        lastInferenceAtRef.current = Number.NEGATIVE_INFINITY
+        nextInferenceAtRef.current = Number.NEGATIVE_INFINITY
+        resetCameraOverlayFrame(overlayLifecycleRef.current)
+      }
       const stream = streamRef.current
       attachVideoElement(videoLifecycleRef.current, element, stream, (_error, attempt) => {
         if (
@@ -497,7 +524,7 @@ export function useVisionRuntime({
           wristAngle: 0,
           openFingers: 0,
         })
-        handsCallbackRef.current?.([])
+        handsCallbackRef.current?.([], performance.now())
         setStatus('error')
         setMessage('The camera view was interrupted. Start the camera to try again.')
       })
@@ -514,7 +541,7 @@ export function useVisionRuntime({
       wristAngle: 0,
       openFingers: 0,
     })
-    handsCallbackRef.current?.([])
+    handsCallbackRef.current?.([], performance.now())
     setStatus('error')
     setMessage(
       'Camera frames stopped updating. Gesture controls were released; start the camera to reconnect.',
@@ -523,6 +550,19 @@ export function useVisionRuntime({
 
   const predictLoop = useCallback(() => {
     if (!runningRef.current) return
+
+    const now = performance.now()
+    const browserWasPaused = now - lastLoopCompletedAtRef.current > CAMERA_FRAME_STALL_TIMEOUT_MS
+    lastLoopCompletedAtRef.current = now
+    if (browserWasPaused) {
+      // No observations were possible while the browser was suspended or busy.
+      // Release stale control immediately, then observe a fresh stall window.
+      lastVideoAdvanceAtRef.current = now
+      primaryHandRef.current = null
+      gestureCallbackRef.current({ detected: false, x: 0.5, y: 0.5, wristAngle: 0, openFingers: 0 })
+      handsCallbackRef.current?.([], performance.now())
+      setAnalysis((current) => ({ ...current, hands: [], fingerCount: null, fps: 0 }))
+    }
 
     const video = videoLifecycleRef.current.element
     const canvas = overlayLifecycleRef.current.canvas
@@ -534,7 +574,6 @@ export function useVisionRuntime({
       return
     }
 
-    const now = performance.now()
     if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
       if (now - lastVideoAdvanceAtRef.current >= CAMERA_FRAME_STALL_TIMEOUT_MS) {
         failStalledCamera()
@@ -544,16 +583,17 @@ export function useVisionRuntime({
       return
     }
 
-    if (!claimCameraVideoFrame(overlayLifecycleRef.current, video.currentTime)) {
-      if (now - lastVideoAdvanceAtRef.current >= CAMERA_FRAME_STALL_TIMEOUT_MS) {
-        failStalledCamera()
-        return
-      }
-      animationRef.current = requestAnimationFrame(predictLoop)
+    const overlay = overlayLifecycleRef.current
+    const videoTime = video.currentTime
+    if (videoTime !== overlay.lastObservedVideoTime) {
+      overlay.lastObservedVideoTime = videoTime
+      lastVideoAdvanceAtRef.current = now
+    } else if (now - lastVideoAdvanceAtRef.current >= CAMERA_FRAME_STALL_TIMEOUT_MS) {
+      failStalledCamera()
       return
     }
-    lastVideoAdvanceAtRef.current = now
-    if (now - lastInferenceAtRef.current < CAMERA_INFERENCE_INTERVAL_MS) {
+    if (now < nextInferenceAtRef.current || now - lastInferenceAtRef.current < CAMERA_INFERENCE_INTERVAL_MS
+      || !claimCameraVideoFrame(overlay, videoTime)) {
       animationRef.current = requestAnimationFrame(predictLoop)
       return
     }
@@ -572,6 +612,8 @@ export function useVisionRuntime({
       context.clearRect(0, 0, sourceWidth, sourceHeight)
 
       const handResult = hands.detectForVideo(video, now)
+      const handSummaries = summarizeHands(handResult, sourceWidth / sourceHeight)
+      handsCallbackRef.current?.(handSummaries, now)
       let faceResult: ReturnType<FaceLandmarker['detectForVideo']> | null = null
       const faceLandmarker = enableFaceRef.current ? faceLandmarkerRef.current : null
       if (faceLandmarker) {
@@ -587,7 +629,6 @@ export function useVisionRuntime({
           setMessage('Hand tracking is live. Face analysis paused; restart the camera to retry it.')
         }
       }
-      const handSummaries = summarizeHands(handResult)
       const faceSummary = faceResult
         ? summarizeFace(faceResult)
         : { faceCount: 0, smileScore: 0, eyeOpenScore: 0, faceLabel: 'Face tracking off' }
@@ -663,7 +704,6 @@ export function useVisionRuntime({
             }
           : { detected: false, x: 0.5, y: 0.5, wristAngle: 0, openFingers: 0 },
       )
-      handsCallbackRef.current?.(handSummaries)
 
       if (now - lastUiUpdateRef.current >= 90) {
         lastUiUpdateRef.current = now
@@ -684,6 +724,18 @@ export function useVisionRuntime({
         }))
       }
 
+      // Inference is synchronous in MediaPipe. Exclude time spent processing
+      // this frame from the time allowed for the next video frame to arrive.
+      const completedAt = performance.now()
+      lastLoopCompletedAtRef.current = completedAt
+      const processingMs = Math.max(0, completedAt - now)
+      lastVideoAdvanceAtRef.current += processingMs
+      // Slow CPU/software-GPU inference must leave an opportunity for input,
+      // audio UI and painting before starting more synchronous model work.
+      nextInferenceAtRef.current = Math.max(
+        now + CAMERA_INFERENCE_INTERVAL_MS,
+        completedAt + Math.min(200, processingMs * 0.5),
+      )
       animationRef.current = requestAnimationFrame(predictLoop)
     } catch {
       teardown(false)
@@ -694,7 +746,7 @@ export function useVisionRuntime({
         wristAngle: 0,
         openFingers: 0,
       })
-      handsCallbackRef.current?.([])
+      handsCallbackRef.current?.([], performance.now())
       setStatus('error')
       setMessage('Vision paused after a processing error. Start the camera to try again.')
     }
@@ -736,21 +788,27 @@ export function useVisionRuntime({
       streamRef.current = stream
       watchStreamEnd(stream)
       if (requestId !== startRequestRef.current || disposedRef.current) return
+      setMessage('Camera connected · waiting for video to start…')
       let video: HTMLVideoElement | null = null
       while (true) {
         video = videoLifecycleRef.current.element
         if (!video) throw new Error('The camera view is not available.')
         if (video.srcObject !== stream) video.srcObject = stream
+        const viewGeneration = videoLifecycleRef.current.generation
+        const playback = new AbortController()
+        playbackAbortRef.current = playback
         try {
-          await video.play()
+          await waitForCameraPlayback(video, playback.signal)
         } catch (error) {
           if (requestId !== startRequestRef.current || disposedRef.current) {
             stopStreamTracks(stream)
             if (video.srcObject === stream) video.srcObject = null
             return
           }
-          if (videoLifecycleRef.current.element !== video) continue
+          if (videoLifecycleRef.current.element !== video || videoLifecycleRef.current.generation !== viewGeneration) continue
           throw error
+        } finally {
+          if (playbackAbortRef.current === playback) playbackAbortRef.current = null
         }
         if (requestId !== startRequestRef.current || disposedRef.current) {
           stopStreamTracks(stream)
@@ -764,7 +822,9 @@ export function useVisionRuntime({
       runningRef.current = true
       lastFrameAtRef.current = performance.now()
       lastVideoAdvanceAtRef.current = lastFrameAtRef.current
+      lastLoopCompletedAtRef.current = lastFrameAtRef.current
       lastInferenceAtRef.current = Number.NEGATIVE_INFINITY
+      nextInferenceAtRef.current = Number.NEGATIVE_INFINITY
       lastUiUpdateRef.current = 0
       setStatus('running')
       setMessage('Live. Camera frames stay in this browser tab.')

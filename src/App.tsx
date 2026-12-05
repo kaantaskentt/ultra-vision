@@ -1,15 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
+import './styles/dj-stage.css'
 import {
   AppHeader,
   PrivacyFooter,
   type Screen,
 } from './components/AppShell'
 import { useDjMixer } from './hooks/useDjMixer'
+import { useLocalReplay } from './hooks/useLocalReplay'
 import { useVisionRuntime } from './hooks/useVisionRuntime'
 import type { HandSummary, TargetColor } from './lib/vision'
+import type { LocalCrateTrack } from './lib/localCrate'
 import { DjRoomScreen } from './screens/DjRoomScreen'
-import { VisionScreen } from './screens/VisionScreen'
+const VisionScreen = lazy(() => import('./screens/VisionScreen').then((module) => ({ default: module.VisionScreen })))
 
 const ignorePrimaryGestureFrame = () => undefined
 
@@ -17,7 +20,9 @@ function App() {
   const [screen, setScreen] = useState<Screen>('dj-room')
   const [djNavigationLocked, setDjNavigationLocked] = useState(false)
   const [targetColor, setTargetColor] = useState<TargetColor>('purple')
+  const [localCrate, setLocalCrate] = useState<LocalCrateTrack[]>([])
   const mixer = useDjMixer()
+  const replay = useLocalReplay({ createMasterCapture: mixer.createMasterCapture })
   const {
     cancelDemoMix,
     handleHandsFrame,
@@ -33,8 +38,8 @@ function App() {
     [setAudioElement],
   )
   const handleVisionHands = useCallback(
-    (hands: HandSummary[]) => {
-      if (screen === 'dj-room') handleHandsFrame(hands)
+    (hands: HandSummary[], sampleTime: number) => {
+      if (screen === 'dj-room') handleHandsFrame(hands, sampleTime)
     },
     [handleHandsFrame, screen],
   )
@@ -82,16 +87,19 @@ function App() {
       />
       <main id="main-content" className="app-main">
         {screen === 'vision' && (
-          <VisionScreen
+          <Suspense fallback={<output>Opening Vision…</output>}><VisionScreen
             vision={vision}
             targetColor={targetColor}
             onTargetColorChange={setTargetColor}
-          />
+          /></Suspense>
         )}
         {screen === 'dj-room' && (
           <DjRoomScreen
             vision={vision}
             mixer={mixer}
+            replay={replay}
+            localCrate={localCrate}
+            onLocalCrateChange={setLocalCrate}
             onNavigationLockChange={setDjNavigationLocked}
           />
         )}

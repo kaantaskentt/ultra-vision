@@ -5,6 +5,7 @@ export type CameraCoverGeometry = Readonly<{
   stageHeight: number
   objectPositionX: number
   objectPositionY: number
+  fit?: 'cover' | 'contain'
 }>
 
 export type CameraStagePoint = Readonly<{
@@ -44,7 +45,7 @@ export function mapCameraPointToStage(
     return { x, y, visible: false }
   }
 
-  const scale = Math.max(stageWidth / sourceWidth, stageHeight / sourceHeight)
+  const scale = (geometry.fit === 'contain' ? Math.min : Math.max)(stageWidth / sourceWidth, stageHeight / sourceHeight)
   const renderedWidth = sourceWidth * scale
   const renderedHeight = sourceHeight * scale
   const offsetX = (stageWidth - renderedWidth) * objectPositionX

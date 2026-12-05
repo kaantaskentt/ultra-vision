@@ -32,6 +32,14 @@ describe('track analysis', () => {
     expect(tempo.beatOffsetSeconds).toBeCloseTo(0.125, 1)
   })
 
+  it.each([44_100, 48_000])('refines a fractional tempo across a full track at %i Hz', (sampleRate) => {
+    const estimate = estimateTrackTempo(impulseTrain(126.4, 24, sampleRate, 0.17), sampleRate)
+    expect(estimate.source).toBe('detected')
+    expect(Math.abs(estimate.bpm! - 126.4)).toBeLessThanOrEqual(0.2)
+    expect(estimate.bpmConfidence).toBeLessThanOrEqual(1)
+    expect(estimate.beatOffsetSeconds).toBeCloseTo(0.17, 1)
+  })
+
   it('places a full-track peak in its corresponding normalized bucket', () => {
     const samples = new Float32Array(1_024)
     samples[512] = -0.75

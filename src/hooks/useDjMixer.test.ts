@@ -1,35 +1,20 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { equalPowerCrossfade } from '../lib/djAudio'
 import {
-  analyzedBpmPatch,
   appendWaveformSample,
   bipolarFilterFrequencies,
   bipolarFilterResonance,
   bpmFromTapTimes,
   channelGainFromPercent,
   chooseSyncMaster,
-  createBpmAnalysisQueue,
-  estimateBpmFromSamples,
   isGestureFrameEngaged,
-  MAX_BPM_ANALYSIS_BYTES,
   matchedTempoPercent,
   phraseTimeForIndex,
   relativeGestureValue,
-  shouldAutoAnalyzeBpm,
   smoothBoundedControlValue,
   smoothControlValue,
   validateAudioFile,
 } from './useDjMixer'
-
-function deferred<T>() {
-  let resolve!: (value: T | PromiseLike<T>) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((nextResolve, nextReject) => {
-    resolve = nextResolve
-    reject = nextReject
-  })
-  return { promise, resolve, reject }
-}
 
 describe('DJ mixer audio safeguards and math', () => {
   it('maps four phrase jumps across the track', () => {
@@ -49,11 +34,13 @@ describe('DJ mixer audio safeguards and math', () => {
   })
 
   it('calculates tempo matching within the safe playback range', () => {
-    expect(matchedTempoPercent(120, 126)).toBe(5)
+    expect(matchedTempoPercent(120, 126)).toBeCloseTo(5)
     expect(matchedTempoPercent(60, 120)).toBe(0)
-    expect(matchedTempoPercent(90, 170)).toBe(-5.6)
+    expect(matchedTempoPercent(90, 170)).toBeCloseTo(-5.5555555556)
     expect(matchedTempoPercent(70, 100)).toBeNull()
     expect(matchedTempoPercent(0, 120)).toBeNull()
+    expect(matchedTempoPercent(126, 120.123456)).toBeCloseTo((120.123456 / 126 - 1) * 100, 12)
+    expect(matchedTempoPercent(Infinity, 120)).toBeNull()
   })
 
   it('uses the playing deck as the BPM Sync master and the audible deck when both play', () => {
@@ -133,107 +120,6 @@ describe('DJ mixer audio safeguards and math', () => {
   it('derives a stable BPM from manual taps', () => {
     expect(bpmFromTapTimes([0, 500, 1_000, 1_500])).toBe(120)
     expect(bpmFromTapTimes([0])).toBeNull()
-  })
-
-  it('detects a regular 120 BPM impulse train', () => {
-    const sampleRate = 44_100
-    const samples = new Float32Array(sampleRate * 10)
-    for (let beat = 0; beat < 20; beat += 1) {
-      const start = Math.floor(beat * sampleRate * 0.5)
-      for (let index = 0; index < 1_024; index += 1) {
-        samples[start + index] = 1 - index / 1_024
-      }
-    }
-    expect(estimateBpmFromSamples(samples, sampleRate)).toBe(120)
-  })
-
-  it('serializes BPM decoders so two deck loads cannot decode concurrently', async () => {
-    const firstGate = deferred<void>()
-    const secondGate = deferred<void>()
-    let active = 0
-    let maximumActive = 0
-    const analyze = vi.fn(async (file: File) => {
-      active += 1
-      maximumActive = Math.max(maximumActive, active)
-      await (file.name === 'first.mp3' ? firstGate.promise : secondGate.promise)
-      active -= 1
-      return file.name === 'first.mp3' ? 120 : 126
-    })
-    const queue = createBpmAnalysisQueue(analyze)
-    const first = queue.enqueue(
-      new File(['first'], 'first.mp3', { type: 'audio/mpeg' }),
-      () => true,
-    )
-    const second = queue.enqueue(
-      new File(['second'], 'second.mp3', { type: 'audio/mpeg' }),
-      () => true,
-    )
-
-    await Promise.resolve()
-    expect(analyze).toHaveBeenCalledTimes(1)
-    expect(maximumActive).toBe(1)
-
-    firstGate.resolve()
-    await expect(first).resolves.toEqual({ status: 'complete', bpm: 120 })
-    await Promise.resolve()
-    expect(analyze).toHaveBeenCalledTimes(2)
-    expect(maximumActive).toBe(1)
-
-    secondGate.resolve()
-    await expect(second).resolves.toEqual({ status: 'complete', bpm: 126 })
-    expect(maximumActive).toBe(1)
-  })
-
-  it('skips stale queued BPM work before allocating another decoder', async () => {
-    const firstGate = deferred<void>()
-    const analyze = vi.fn(async () => {
-      await firstGate.promise
-      return 120
-    })
-    const queue = createBpmAnalysisQueue(analyze)
-    const first = queue.enqueue(
-      new File(['first'], 'first.mp3', { type: 'audio/mpeg' }),
-      () => true,
-    )
-    let secondIsCurrent = true
-    const second = queue.enqueue(
-      new File(['second'], 'second.mp3', { type: 'audio/mpeg' }),
-      () => secondIsCurrent,
-    )
-
-    await Promise.resolve()
-    secondIsCurrent = false
-    firstGate.resolve()
-    await first
-
-    await expect(second).resolves.toEqual({ status: 'stale' })
-    expect(analyze).toHaveBeenCalledTimes(1)
-  })
-
-  it('bounds automatic BPM analysis before compressed audio is decoded', () => {
-    expect(shouldAutoAnalyzeBpm({ size: MAX_BPM_ANALYSIS_BYTES })).toBe(true)
-    expect(shouldAutoAnalyzeBpm({ size: MAX_BPM_ANALYSIS_BYTES + 1 })).toBe(false)
-  })
-
-  it('adopts full-waveform BPM for larger tracks without overwriting an existing tempo', () => {
-    const analysis = {
-      bpm: 128,
-      source: 'detected' as const,
-      bpmConfidence: 0.72,
-      beatOffsetSeconds: 0.1,
-      beatGridConfidence: 0.4,
-      durationSeconds: 300,
-      overview: [0.2, 1],
-      beats: [],
-      bars: [],
-    }
-
-    expect(analyzedBpmPatch(null, analysis)).toEqual({
-      bpm: 128,
-      bpmStatus: '128 BPM detected',
-    })
-    expect(analyzedBpmPatch(126, analysis)).toEqual({})
-    expect(analyzedBpmPatch(null, null)).toEqual({})
   })
 
   it('accepts supported local audio and rejects misleading files', () => {

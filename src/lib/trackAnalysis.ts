@@ -1,3 +1,7 @@
+import { buildBeatGrid, normalizeBpm, type BeatGridMarker } from './beatGrid'
+export { buildBeatGrid } from './beatGrid'
+export type { BeatGrid, BeatGridMarker } from './beatGrid'
+
 export const DEFAULT_TRACK_OVERVIEW_BUCKETS = 512
 
 const MAX_TRACK_OVERVIEW_BUCKETS = 8_192
@@ -9,18 +13,6 @@ export type TrackTempoEstimate = Readonly<{
   bpmConfidence: number
   beatOffsetSeconds: number | null
   beatGridConfidence: number
-}>
-
-export type BeatGridMarker = Readonly<{
-  timeSeconds: number
-  beatInBar: number
-  bar: number
-  isEstimatedBarStart: boolean
-}>
-
-export type BeatGrid = Readonly<{
-  beats: BeatGridMarker[]
-  bars: number[]
 }>
 
 export type TrackAnalysisOptions = Readonly<{
@@ -44,14 +36,6 @@ type OnsetPeak = Readonly<{
 
 function clamp(value: number, min = 0, max = 1) {
   return Math.max(min, Math.min(max, value))
-}
-
-function normalizeBpm(value: number) {
-  if (!Number.isFinite(value) || value <= 0) return null
-  let normalized = value
-  while (normalized < 70) normalized *= 2
-  while (normalized > 180) normalized /= 2
-  return Math.round(normalized * 10) / 10
 }
 
 function safeBucketCount(bucketCount: number) {
@@ -218,7 +202,7 @@ export function estimateTrackTempo(
 
   const peaks = findOnsetPeaks(samples, sampleRate)
   const detected = detectBpmFromPeaks(peaks)
-  const bpm = known ?? detected.bpm
+  let bpm = known ?? detected.bpm
   if (!bpm) {
     return {
       bpm: null,
@@ -229,7 +213,25 @@ export function estimateTrackTempo(
     }
   }
 
-  const phase = estimateBeatOffset(peaks, bpm)
+  let phase = estimateBeatOffset(peaks, bpm)
+  if (!known) {
+    // Keep the onset histogram's tempo neighborhood. Within it, prefer the
+    // tempo whose beats stay coherent over the entire file.
+    const rough = bpm
+    let score = phase.confidence
+    for (let step = -20; step <= 20; step += 1) {
+      if (!step) continue
+      const candidate = Math.round(rough * 10 + step) / 10
+      if (candidate < 70 || candidate > 180) continue
+      const candidatePhase = estimateBeatOffset(peaks, candidate)
+      const candidateScore = candidatePhase.confidence - Math.abs(step) * 0.001
+      if (candidateScore > score) {
+        bpm = candidate
+        phase = candidatePhase
+        score = candidateScore
+      }
+    }
+  }
   const bpmConfidence = known ? 1 : detected.confidence
   return {
     bpm,
@@ -239,48 +241,6 @@ export function estimateTrackTempo(
     beatGridConfidence:
       Math.round(clamp(bpmConfidence * phase.confidence) * 1_000) / 1_000,
   }
-}
-
-/** Groups beats into estimated bars; it does not claim true musical downbeat detection. */
-export function buildBeatGrid(
-  durationSeconds: number,
-  bpm: number | null,
-  beatOffsetSeconds: number | null,
-  beatsPerBar = 4,
-): BeatGrid {
-  const normalizedBpm = bpm === null ? null : normalizeBpm(bpm)
-  const meter = Number.isFinite(beatsPerBar) ? Math.floor(beatsPerBar) : 0
-  if (
-    !Number.isFinite(durationSeconds) ||
-    durationSeconds <= 0 ||
-    !normalizedBpm ||
-    beatOffsetSeconds === null ||
-    !Number.isFinite(beatOffsetSeconds) ||
-    meter <= 0
-  ) {
-    return { beats: [], bars: [] }
-  }
-
-  const period = 60 / normalizedBpm
-  const offset = ((beatOffsetSeconds % period) + period) % period
-  const beats: BeatGridMarker[] = []
-  const bars: number[] = []
-  const epsilon = 1e-7
-
-  for (let index = 0, time = offset; time <= durationSeconds + epsilon; index += 1, time = offset + index * period) {
-    const beatInBar = (index % meter) + 1
-    const roundedTime = Math.round(time * 100_000) / 100_000
-    const marker: BeatGridMarker = {
-      timeSeconds: roundedTime,
-      beatInBar,
-      bar: Math.floor(index / meter) + 1,
-      isEstimatedBarStart: beatInBar === 1,
-    }
-    beats.push(marker)
-    if (marker.isEstimatedBarStart) bars.push(roundedTime)
-  }
-
-  return { beats, bars }
 }
 
 export function analyzeTrackPcm(

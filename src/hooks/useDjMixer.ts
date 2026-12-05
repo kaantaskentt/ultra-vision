@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { equalPowerCrossfade } from '../lib/djAudio'
+import {
+  channelGainFromPercent,
+  createDeckFilter,
+  equalPowerCrossfade,
+  holdAudioParam,
+  scheduleEqualPowerFade,
+  signalPeakPercent,
+} from '../lib/djAudio'
+export { bipolarFilterFrequencies, bipolarFilterResonance, channelGainFromPercent } from '../lib/djAudio'
+import { alignedBeatTime } from '../lib/beatAlignment'
+import type { BeatLoopRange, createDeckLoop } from '../lib/deckLoop'
+import type { DjEffect, createDeckEffects } from '../lib/djEffects'
 import type { AirMixMode, AirMixSourceKind } from '../lib/airMixTransition'
 import {
   assignHandsToStableSlots,
@@ -11,18 +22,19 @@ import {
   createGestureClutchState,
   GESTURE_CLUTCH_FIST_RELEASE_MS,
   GESTURE_CLUTCH_LOST_RELEASE_MS,
+  GESTURE_SENSITIVITY,
+  VOLUME_GESTURE_SENSITIVITY,
+  followGesture,
   transitionGestureClutch,
   transitionFilterGesture,
   type FilterGestureState,
   type FilterGestureTransition,
   type GestureClutchState,
+  type GestureSensitivity,
 } from '../lib/gestureController'
-import {
-  analyzeTrackPcm,
-  type BeatGridMarker,
-  type TrackAnalysis,
-} from '../lib/trackAnalysis'
-import { clamp, type GestureFrame, type HandSummary } from '../lib/vision'
+import { buildBeatGrid, normalizeBpm, type BeatGridMarker } from '../lib/beatGrid'
+import type { TrackAnalysis } from '../lib/trackAnalysis'
+import { clamp, isPointingHand, type GestureFrame, type HandSummary } from '../lib/vision'
 
 export type DeckId = 'a' | 'b'
 export type DjControl = 'crossfader' | 'volume' | 'filter'
@@ -66,6 +78,10 @@ export type DeckState = {
   playing: boolean
   duration: number
   currentTime: number
+  cuePoint: number | null
+  beatLoop: BeatLoopRange | null
+  loopPending: boolean
+  loopMessage: string | null
   volume: number
   filter: number
   tempo: number
@@ -83,13 +99,13 @@ export type DeckState = {
 }
 
 type DeckNodes = {
-  source: MediaElementAudioSourceNode
-  highpass: BiquadFilterNode
-  lowpass: BiquadFilterNode
-  analyser: AnalyserNode
+  input: GainNode
+  mediaGain: GainNode
+  filter: ReturnType<typeof createDeckFilter>
+  analysers: AnalyserNode[]
   volume: GainNode
   crossfade: GainNode
-  bins: Uint8Array<ArrayBuffer>
+  samples: Float32Array<ArrayBuffer>
 }
 
 type BpmSyncSnapshot = {
@@ -133,7 +149,27 @@ type PositionGesture = {
   engaged: boolean
 }
 
+type VolumePickup = { baselineInput: number; baselineValue: number }
+type GestureReading = { value: number; at: number }
+
+function isMixingHand(hand: HandSummary | null, held: boolean) {
+  return hand && hand.count >= (held ? 2 : GESTURE_ENGAGE_FINGERS) && !isPointingHand(hand)
+}
+
 const DECK_IDS: DeckId[] = ['a', 'b']
+const MAX_LOOP_TRACK_SECONDS = 240
+const HAND_AUDIO_RAMP_SECONDS = 0.024
+
+function deckLoopUnavailable(deck: DeckState, synced: boolean) {
+  if (!deck.loaded || !deck.duration) return 'Load a track to loop.'
+  if (deck.duration > MAX_LOOP_TRACK_SECONDS) return 'Choose a track up to four minutes to loop.'
+  if (synced || deck.tempo !== 0) return 'Use the original tempo to loop.'
+  if (!deck.bpm) return 'Set the track BPM to loop.'
+  if (deck.sourceKind !== 'demo' && deck.beatGridConfidence < 0.65 && deck.cuePoint === null) {
+    return 'Set a cue on a beat to loop this track.'
+  }
+  return null
+}
 let airMixEnginePromise: Promise<typeof import('../lib/airMixTransition')> | null = null
 
 function loadAirMixEngine() {
@@ -145,7 +181,6 @@ function sourceOnlyCrossfader(deck: DeckId) {
   return deck === 'a' ? -100 : 100
 }
 const MAX_AUDIO_BYTES = 100 * 1024 * 1024
-export const MAX_BPM_ANALYSIS_BYTES = 8 * 1024 * 1024
 export const MAX_TRACK_ANALYSIS_BYTES = 32 * 1024 * 1024
 const ACCEPTED_AUDIO_TYPES = new Set([
   'audio/mpeg',
@@ -159,13 +194,6 @@ const ACCEPTED_AUDIO_TYPES = new Set([
 ])
 const AUDIO_EXTENSION = /\.(mp3|wav|flac|ogg)$/i
 const DEMO_MEDIA_READY_TIMEOUT_MS = 8_000
-const FILTER_LOW_MIN_HZ = 220
-const FILTER_LOW_OPEN_HZ = 20_000
-const FILTER_HIGH_OPEN_HZ = 20
-const FILTER_HIGH_MAX_HZ = 16_000
-const FILTER_CURVE_EXPONENT = 0.68
-const FILTER_Q_MIN = 0.82
-const FILTER_Q_MAX = 2.1
 const POSITION_GESTURE_DEAD_ZONE = 0.025
 const GESTURE_CALIBRATION_MS = 420
 const POSITION_CALIBRATION_TOLERANCE = 0.04
@@ -193,21 +221,7 @@ export function validateAudioFile(file: File) {
     throw new Error('Choose an MP3, WAV, FLAC, or OGG audio file.')
   }
   if (file.size > MAX_AUDIO_BYTES) throw new Error('Choose an audio file smaller than 100 MB.')
-}
-
-export function shouldAutoAnalyzeBpm(file: Pick<File, 'size'>) {
-  return file.size <= MAX_BPM_ANALYSIS_BYTES
-}
-
-export function analyzedBpmPatch(
-  currentBpm: number | null,
-  analysis: TrackAnalysis | null,
-): Partial<Pick<DeckState, 'bpm' | 'bpmStatus'>> {
-  if (currentBpm || !analysis?.bpm) return {}
-  return {
-    bpm: analysis.bpm,
-    bpmStatus: `${analysis.bpm} BPM detected`,
-  }
+  if (file.size === 0) throw new Error('This audio file is empty. Choose another track.')
 }
 
 export function phraseTimeForIndex(index: number, duration: number) {
@@ -216,23 +230,16 @@ export function phraseTimeForIndex(index: number, duration: number) {
   return ((boundedIndex - 1) / 4) * duration
 }
 
-export function normalizeBpm(value: number) {
-  if (!Number.isFinite(value) || value <= 0) return null
-  let normalized = value
-  while (normalized < 70) normalized *= 2
-  while (normalized > 180) normalized /= 2
-  return Math.round(normalized * 10) / 10
-}
-
 export function matchedTempoPercent(sourceBpm: number, targetBpm: number) {
-  const source = normalizeBpm(sourceBpm)
-  const target = normalizeBpm(targetBpm)
-  if (!source || !target) return null
+  // BPM display rounding must not introduce drift into the audio clock.
+  const source = sourceBpm
+  const target = targetBpm
+  if (!Number.isFinite(source) || !Number.isFinite(target) || source <= 0 || target <= 0) return null
   const ratio = [target / source, target / 2 / source, (target * 2) / source]
     .filter((candidate) => candidate >= 0.8 && candidate <= 1.2)
     .sort((a, b) => Math.abs(a - 1) - Math.abs(b - 1))[0]
   if (!ratio) return null
-  return Math.round((ratio - 1) * 1000) / 10
+  return (ratio - 1) * 100
 }
 
 export function bpmFromTapTimes(times: number[]) {
@@ -286,38 +293,6 @@ export function relativeGestureValue(
   return baselineValue + adjusted * sensitivity
 }
 
-export function bipolarFilterFrequencies(amount: number) {
-  const value = clamp(amount, 0, 100)
-  if (value < 50) {
-    const sweep = Math.pow((50 - value) / 50, FILTER_CURVE_EXPONENT)
-    return {
-      highpass: FILTER_HIGH_OPEN_HZ,
-      lowpass: FILTER_LOW_OPEN_HZ * Math.pow(FILTER_LOW_MIN_HZ / FILTER_LOW_OPEN_HZ, sweep),
-    }
-  }
-  if (value > 50) {
-    const sweep = Math.pow((value - 50) / 50, FILTER_CURVE_EXPONENT)
-    return {
-      highpass:
-        FILTER_HIGH_OPEN_HZ * Math.pow(FILTER_HIGH_MAX_HZ / FILTER_HIGH_OPEN_HZ, sweep),
-      lowpass: FILTER_LOW_OPEN_HZ,
-    }
-  }
-  return { highpass: FILTER_HIGH_OPEN_HZ, lowpass: FILTER_LOW_OPEN_HZ }
-}
-
-export function bipolarFilterResonance(amount: number) {
-  const distanceFromNeutral = Math.abs(clamp(amount, 0, 100) - 50) / 50
-  return FILTER_Q_MIN + (FILTER_Q_MAX - FILTER_Q_MIN) * Math.pow(distanceFromNeutral, 0.72)
-}
-
-export function channelGainFromPercent(amount: number) {
-  const normalized = clamp(amount, 0, 100) / 100
-  if (normalized === 0) return 0
-  const decibels = -48 * Math.pow(1 - normalized, 2)
-  return Math.pow(10, decibels / 20)
-}
-
 export function appendWaveformSample(
   history: number[],
   level: number,
@@ -328,82 +303,6 @@ export function appendWaveformSample(
     ...history.slice(Math.max(0, history.length - sampleCount + 1)),
     Math.round(clamp(level, 0, 100)),
   ].slice(-sampleCount)
-}
-
-export function estimateBpmFromSamples(samples: Float32Array, sampleRate: number) {
-  if (!samples.length || !Number.isFinite(sampleRate) || sampleRate <= 0) return null
-  const blockSize = 1_024
-  const blockCount = Math.floor(samples.length / blockSize)
-  if (blockCount < 24) return null
-
-  const onset = new Float32Array(blockCount)
-  let previousEnergy = 0
-  let onsetTotal = 0
-  for (let block = 0; block < blockCount; block += 1) {
-    let energy = 0
-    const start = block * blockSize
-    for (let index = start; index < start + blockSize; index += 1) {
-      energy += Math.abs(samples[index])
-    }
-    energy /= blockSize
-    const change = Math.max(0, energy - previousEnergy)
-    onset[block] = change
-    onsetTotal += change
-    previousEnergy = energy
-  }
-
-  const mean = onsetTotal / blockCount
-  let variance = 0
-  for (const value of onset) variance += Math.pow(value - mean, 2)
-  const threshold = mean + Math.sqrt(variance / blockCount) * 0.8
-  const minPeakGap = Math.max(1, Math.round((sampleRate * 0.22) / blockSize))
-  const peaks: number[] = []
-
-  for (let index = 1; index < onset.length - 1; index += 1) {
-    if (
-      onset[index] >= threshold &&
-      onset[index] >= onset[index - 1] &&
-      onset[index] > onset[index + 1] &&
-      (!peaks.length || index - peaks[peaks.length - 1] >= minPeakGap)
-    ) {
-      peaks.push(index)
-    }
-  }
-
-  if (peaks.length < 4) return null
-  const scores = new Map<number, number>()
-  for (let peakIndex = 0; peakIndex < peaks.length; peakIndex += 1) {
-    for (let offset = 1; offset <= 4 && peakIndex + offset < peaks.length; offset += 1) {
-      const seconds = ((peaks[peakIndex + offset] - peaks[peakIndex]) * blockSize) / sampleRate
-      const normalized = normalizeBpm((60 / seconds) * offset)
-      if (!normalized) continue
-      const bucket = Math.round(normalized)
-      scores.set(bucket, (scores.get(bucket) ?? 0) + 1 / offset)
-    }
-  }
-
-  const winner = [...scores.entries()].sort((a, b) => b[1] - a[1])[0]
-  return winner ? winner[0] : null
-}
-
-async function detectBpm(file: File) {
-  const Context = window.AudioContext
-  if (!Context) return null
-  const context = new Context()
-  try {
-    const buffer = await context.decodeAudioData(await file.arrayBuffer())
-    const sampleCount = Math.min(buffer.length, Math.floor(buffer.sampleRate * 90))
-    const mixed = new Float32Array(sampleCount)
-    for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
-      const data = buffer.getChannelData(channel)
-      for (let index = 0; index < sampleCount; index += 1) {
-        mixed[index] += data[index] / buffer.numberOfChannels
-      }
-    }
-    return estimateBpmFromSamples(mixed, buffer.sampleRate)
-  } finally {
-    if (context.state !== 'closed') await context.close()
-  }
 }
 
 async function analyzeAudioFile(file: File, knownBpm?: number): Promise<TrackAnalysis | null> {
@@ -428,6 +327,7 @@ async function analyzeAudioFile(file: File, knownBpm?: number): Promise<TrackAna
           mixed[index] += data[index] / channels.length
         }
       }
+      const { analyzeTrackPcm } = await import('../lib/trackAnalysis')
       return analyzeTrackPcm(mixed, buffer.sampleRate, { knownBpm })
     }
 
@@ -461,37 +361,6 @@ async function analyzeAudioFile(file: File, knownBpm?: number): Promise<TrackAna
   }
 }
 
-type BpmAnalyzer = (file: File) => Promise<number | null>
-
-type QueuedBpmResult =
-  | { status: 'complete'; bpm: number | null }
-  | { status: 'stale' }
-
-export function createBpmAnalysisQueue(analyze: BpmAnalyzer = detectBpm) {
-  let tail = Promise.resolve()
-
-  return {
-    enqueue(
-      file: File,
-      isCurrent: () => boolean,
-      onStart?: () => void,
-    ): Promise<QueuedBpmResult> {
-      const task = tail.then(async (): Promise<QueuedBpmResult> => {
-        if (!isCurrent()) return { status: 'stale' }
-        onStart?.()
-        const bpm = await analyze(file)
-        if (!isCurrent()) return { status: 'stale' }
-        return { status: 'complete', bpm }
-      })
-      tail = task.then(
-        () => undefined,
-        () => undefined,
-      )
-      return task
-    },
-  }
-}
-
 function initialDeckState(): DeckState {
   return {
     authoredBarOffsetSeconds: null,
@@ -501,6 +370,10 @@ function initialDeckState(): DeckState {
     playing: false,
     duration: 0,
     currentTime: 0,
+    cuePoint: null,
+    beatLoop: null,
+    loopPending: false,
+    loopMessage: null,
     volume: DJ_NEUTRAL_VALUES.volume,
     filter: DJ_NEUTRAL_VALUES.filter,
     tempo: DJ_NEUTRAL_VALUES.tempo,
@@ -567,6 +440,12 @@ export function useDjMixer() {
     a: initialDeckState(),
     b: initialDeckState(),
   })
+  const [effects, setEffects] = useState<Record<DeckId, { selected: DjEffect | null; amount: number; pending: boolean; error: string | null }>>({
+    a: { selected: null, amount: 35, pending: false, error: null },
+    b: { selected: null, amount: 35, pending: false, error: null },
+  })
+  const effectsStateRef = useRef(effects)
+  const effectsRef = useRef<Partial<Record<DeckId, ReturnType<typeof createDeckEffects>>>>({})
   const [crossfader, setCrossfaderState] = useState(0)
   const [activeDeck, setActiveDeck] = useState<DeckId>('a')
   const [selectedControl, setSelectedControl] = useState<DjControl>('crossfader')
@@ -575,6 +454,7 @@ export function useDjMixer() {
     filter: true,
   })
   const [performanceHandsSwapped, setPerformanceHandsSwapped] = useState(false)
+  const [gestureSensitivity, setGestureSensitivityState] = useState<GestureSensitivity>('balanced')
   const [performanceAudioReady, setPerformanceAudioReady] = useState(false)
   const [airMix, setAirMix] = useState<AirMixState>(INITIAL_AIR_MIX_STATE)
   const [gestureStatus, setGestureStatus] = useState('Waiting for a hand')
@@ -593,6 +473,9 @@ export function useDjMixer() {
   const bpmSyncRef = useRef<BpmSyncSnapshot | null>(null)
   const audioElementsRef = useRef<Record<DeckId, HTMLAudioElement | null>>({ a: null, b: null })
   const objectUrlsRef = useRef<Record<DeckId, string | null>>({ a: null, b: null })
+  const deckFilesRef = useRef<Partial<Record<DeckId, File>>>({})
+  const deckLoopsRef = useRef<Partial<Record<DeckId, ReturnType<typeof createDeckLoop>>>>({})
+  const loopRequestRef = useRef({ a: 0, b: 0 })
   const audioContextRef = useRef<AudioContext | null>(null)
   const masterNodeRef = useRef<DynamicsCompressorNode | null>(null)
   const masterCaptureReleasesRef = useRef(new Set<() => void>())
@@ -601,10 +484,6 @@ export function useDjMixer() {
   const meterAnimationRef = useRef<number | null>(null)
   const bpmRequestRef = useRef<Record<DeckId, number>>({ a: 0, b: 0 })
   const demoGenerationRef = useRef<AbortController | null>(null)
-  const bpmAnalysisQueueRef = useRef<ReturnType<typeof createBpmAnalysisQueue> | null>(null)
-  const bpmAnalysisQueue =
-    bpmAnalysisQueueRef.current ??
-    (bpmAnalysisQueueRef.current = createBpmAnalysisQueue())
   const trackAnalysisTailRef = useRef(Promise.resolve())
   const tapTimesRef = useRef<Record<DeckId, number[]>>({ a: [], b: [] })
   const lastGestureUpdateAtRef = useRef(0)
@@ -629,7 +508,9 @@ export function useDjMixer() {
     filter: true,
   })
   const performanceHandsSwappedRef = useRef(false)
-  const handPositionGesturesRef = useRef<Record<DeckId, PositionGesture | null>>({
+  const gestureSensitivityRef = useRef<GestureSensitivity>('balanced')
+  const manualHandLocksRef = useRef<Record<PerformanceControl, number | null>>({ volume: null, filter: null })
+  const handPositionGesturesRef = useRef<Record<DeckId, VolumePickup | null>>({
     a: null,
     b: null,
   })
@@ -640,21 +521,16 @@ export function useDjMixer() {
   const handFilterReleaseTimersRef = useRef<
     Record<DeckId, ReturnType<typeof setTimeout> | null>
   >({ a: null, b: null })
-  const lastHandGestureUpdateAtRef = useRef<
-    Record<DeckId, Record<PerformanceControl, number>>
-  >({
-    a: { volume: 0, filter: 0 },
-    b: { volume: 0, filter: 0 },
+  const handReadingsRef = useRef<Record<DeckId, Record<PerformanceControl, GestureReading | null>>>({
+    a: { volume: null, filter: null },
+    b: { volume: null, filter: null },
   })
   const handAssignmentRef = useRef<HandAssignmentState>(createHandAssignmentState())
+  const trackedHandsRef = useRef<{ left: HandSummary | null; right: HandSummary | null }>({ left: null, right: null })
   const performanceAudioReadyRef = useRef(false)
   const airMixGenerationRef = useRef(0)
   const airMixRunRef = useRef<ActiveAirMixRun | null>(null)
   const cancelAirMixRef = useRef<(silent?: boolean) => void>(() => undefined)
-
-  useEffect(() => {
-    decksRef.current = decks
-  }, [decks])
 
   useEffect(() => {
     activeDeckRef.current = activeDeck
@@ -677,41 +553,17 @@ export function useDjMixer() {
   }, [performanceAudioReady])
 
   const patchDeck = useCallback((id: DeckId, patch: Partial<DeckState>) => {
-    setDecks((current) => {
-      const next = { ...current, [id]: { ...current[id], ...patch } }
-      decksRef.current = next
-      return next
-    })
+    const current = decksRef.current
+    const next = { ...current, [id]: { ...current[id], ...patch } }
+    decksRef.current = next
+    setDecks(next)
   }, [])
 
   const setDeckFilter = useCallback(
     (id: DeckId, value: number, timeConstant = 0.045) => {
       const filter = Math.round(clamp(value, 0, 100))
-      const context = audioContextRef.current
-      if (context && nodesRef.current[id]) {
-        const frequencies = bipolarFilterFrequencies(filter)
-        const resonance = bipolarFilterResonance(filter)
-        nodesRef.current[id].highpass.frequency.setTargetAtTime(
-          frequencies.highpass,
-          context.currentTime,
-          timeConstant,
-        )
-        nodesRef.current[id].lowpass.frequency.setTargetAtTime(
-          frequencies.lowpass,
-          context.currentTime,
-          timeConstant,
-        )
-        nodesRef.current[id].highpass.Q.setTargetAtTime(
-          resonance,
-          context.currentTime,
-          timeConstant,
-        )
-        nodesRef.current[id].lowpass.Q.setTargetAtTime(
-          resonance,
-          context.currentTime,
-          timeConstant,
-        )
-      }
+      if (filter === decksRef.current[id].filter) return
+      nodesRef.current[id]?.filter.set(filter, timeConstant)
       patchDeck(id, { filter })
     },
     [patchDeck],
@@ -732,7 +584,9 @@ export function useDjMixer() {
 
       patchDeck(id, { analysisStatus: 'Analyzing waveform and estimated beat grid…' })
       const task = trackAnalysisTailRef.current.then(() =>
-        analyzeAudioFile(file, knownBpm ?? undefined),
+        bpmRequestRef.current[id] === requestId
+          ? analyzeAudioFile(file, knownBpm ?? undefined)
+          : null,
       )
       trackAnalysisTailRef.current = task.then(
         () => undefined,
@@ -740,16 +594,23 @@ export function useDjMixer() {
       )
 
       void task.then((analysis) => {
-        if (bpmRequestRef.current[id] !== requestId) return
-        const bpmPatch = preserveAuthoredGrid
-          ? {}
-          : analyzedBpmPatch(decksRef.current[id].bpm, analysis)
+        if (bpmRequestRef.current[id] !== requestId || !decksRef.current[id].loaded) return
+        const tapped = tapTimesRef.current[id].length > 0
+        const manualGrid = tapped ? buildBeatGrid(
+          analysis?.durationSeconds ?? decksRef.current[id].duration,
+          decksRef.current[id].bpm,
+          analysis?.beatOffsetSeconds ?? 0,
+        ) : null
+        const bpmPatch = tapped || knownBpm ? {} : {
+          bpm: analysis?.bpm ?? null,
+          bpmStatus: analysis?.bpm ? `${analysis.bpm} BPM estimated` : 'Tap BPM to set tempo',
+        }
         patchDeck(id, {
           ...bpmPatch,
           overview: analysis?.overview ?? [],
-          beats: preserveAuthoredGrid ? [] : analysis?.beats ?? [],
-          bars: preserveAuthoredGrid ? [] : analysis?.bars ?? [],
-          beatGridConfidence: preserveAuthoredGrid ? 1 : analysis?.beatGridConfidence ?? 0,
+          beats: preserveAuthoredGrid ? [] : manualGrid?.beats ?? analysis?.beats ?? [],
+          bars: preserveAuthoredGrid ? [] : manualGrid?.bars ?? analysis?.bars ?? [],
+          beatGridConfidence: preserveAuthoredGrid ? 1 : tapped ? 0 : analysis?.beatGridConfidence ?? 0,
           analysisStatus: preserveAuthoredGrid
             ? analysis
               ? 'Bundled demo waveform ready · authored tempo grid'
@@ -763,6 +624,7 @@ export function useDjMixer() {
       }).catch(() => {
         if (bpmRequestRef.current[id] === requestId) {
           patchDeck(id, {
+            ...(!knownBpm && !tapTimesRef.current[id].length ? { bpmStatus: 'Tap BPM to set tempo' } : {}),
             analysisStatus: preserveAuthoredGrid
               ? 'Bundled demo ready · waveform analysis unavailable'
               : 'Track ready · waveform analysis unavailable',
@@ -806,7 +668,7 @@ export function useDjMixer() {
       cancelHandFilterRelease(id)
       handPositionGesturesRef.current[id] = null
       handFilterGesturesRef.current[id] = createFilterGestureState()
-      lastHandGestureUpdateAtRef.current[id] = { volume: 0, filter: 0 }
+      handReadingsRef.current[id] = { volume: null, filter: null }
     },
     [cancelHandFilterRelease],
   )
@@ -851,6 +713,8 @@ export function useDjMixer() {
       if (performanceGestureInputEnabledRef.current === enabled) return
       performanceGestureInputEnabledRef.current = enabled
       handAssignmentRef.current = createHandAssignmentState()
+      trackedHandsRef.current = { left: null, right: null }
+      manualHandLocksRef.current = { volume: null, filter: null }
       if (!enabled) disarmGesture()
     },
     [disarmGesture],
@@ -861,7 +725,10 @@ export function useDjMixer() {
     if (!context) return
     const gains = equalPowerCrossfade(value)
     for (const id of DECK_IDS) {
-      nodesRef.current[id]?.crossfade.gain.setTargetAtTime(gains[id], context.currentTime, 0.065)
+      const param = nodesRef.current[id]?.crossfade.gain
+      if (!param) continue
+      holdAudioParam(param, context.currentTime)
+      param.setTargetAtTime(gains[id], context.currentTime, 0.065)
     }
   }, [])
 
@@ -888,18 +755,24 @@ export function useDjMixer() {
         for (const id of DECK_IDS) {
           const nodes = nodesRef.current[id]
           if (!nodes) continue
-          nodes.analyser.getByteFrequencyData(nodes.bins)
-          const sampleCount = Math.min(48, nodes.bins.length)
-          let total = 0
-          for (let index = 0; index < sampleCount; index += 1) total += nodes.bins[index]
-          const audioLevel = Math.round((total / Math.max(sampleCount, 1) / 255) * 100)
           const current = decksRef.current[id]
+          let peak = 0
+          if (current.playing) {
+            for (const analyser of nodes.analysers) {
+              analyser.getFloatTimeDomainData(nodes.samples)
+              peak = Math.max(peak, signalPeakPercent(nodes.samples))
+            }
+          }
+          const audioLevel = current.playing
+            ? Math.round(Math.max(peak, current.audioLevel - (now - lastUpdate) * 0.05))
+            : 0
           const waveform = appendWaveformSample(current.waveform, audioLevel)
           const waveformChanged = waveform.some(
             (value, index) => value !== current.waveform[index],
           )
-          if (current.audioLevel !== audioLevel || waveformChanged) {
-            patchDeck(id, { audioLevel, waveform })
+          const loopTime = deckLoopsRef.current[id]?.position()
+          if (current.audioLevel !== audioLevel || waveformChanged || loopTime !== undefined) {
+            patchDeck(id, { audioLevel, waveform, currentTime: loopTime ?? current.currentTime })
           }
         }
         lastUpdate = now
@@ -954,43 +827,82 @@ export function useDjMixer() {
       }
       if (!nodesRef.current[id]) {
         const source = context.createMediaElementSource(audio)
-        const highpass = context.createBiquadFilter()
-        const lowpass = context.createBiquadFilter()
-        const analyser = context.createAnalyser()
         const volume = context.createGain()
         const crossfade = context.createGain()
-        const filterFrequencies = bipolarFilterFrequencies(decksRef.current[id].filter)
-        const filterResonance = bipolarFilterResonance(decksRef.current[id].filter)
-        highpass.type = 'highpass'
-        highpass.Q.value = filterResonance
-        highpass.frequency.value = filterFrequencies.highpass
-        lowpass.type = 'lowpass'
-        lowpass.Q.value = filterResonance
-        lowpass.frequency.value = filterFrequencies.lowpass
-        analyser.fftSize = 256
-        analyser.smoothingTimeConstant = 0.78
+        const input = context.createGain()
+        const mediaGain = context.createGain()
+        source.connect(mediaGain)
+        mediaGain.connect(input)
+        const filter = createDeckFilter(context, input, decksRef.current[id].filter)
+        const splitter = context.createChannelSplitter(2)
+        const samples = new Float32Array(2_048)
+        const analysers = [0, 1].map((channel) => {
+          const analyser = context.createAnalyser()
+          analyser.fftSize = samples.length
+          splitter.connect(analyser, channel)
+          return analyser
+        })
         volume.gain.value = channelGainFromPercent(decksRef.current[id].volume)
         crossfade.gain.value = equalPowerCrossfade(crossfaderRef.current)[id]
-        source.connect(highpass)
-        highpass.connect(lowpass)
-        lowpass.connect(volume)
+        filter.output.connect(volume)
         volume.connect(crossfade)
-        crossfade.connect(analyser)
-        analyser.connect(master)
+        crossfade.connect(master)
+        crossfade.connect(splitter)
         nodesRef.current[id] = {
-          source,
-          highpass,
-          lowpass,
-          analyser,
+          input,
+          mediaGain,
+          filter,
+          analysers,
           volume,
           crossfade,
-          bins: new Uint8Array(analyser.frequencyBinCount),
+          samples,
         }
       }
       if (context.state === 'suspended') await context.resume()
     },
     [],
   )
+
+  const patchEffect = useCallback((id: DeckId, patch: Partial<typeof effects.a>) => {
+    const next = { ...effectsStateRef.current, [id]: { ...effectsStateRef.current[id], ...patch } }
+    effectsStateRef.current = next
+    setEffects(next)
+  }, [])
+
+  const setEffectAmount = useCallback((id: DeckId, amount: number) => {
+    const bounded = Math.round(clamp(amount, 0, 100))
+    patchEffect(id, { amount: bounded })
+    const deck = decksRef.current[id]
+    effectsRef.current[id]?.set(effectsStateRef.current[id].selected, bounded, deck.bpm ? deck.bpm * (1 + deck.tempo / 100) : null)
+  }, [patchEffect])
+
+  const toggleEffect = useCallback(async (id: DeckId, effect: DjEffect) => {
+    if (!decksRef.current[id].loaded || effectsStateRef.current[id].pending) return
+    const generation = captureGenerationRef.current
+    patchEffect(id, { pending: true, error: null })
+    try {
+      // Resume audio immediately from the trusted click, before loading the DSP.
+      const [, { createDeckEffects }] = await Promise.all([ensureDeckGraph(id), import('../lib/djEffects')])
+      if (generation !== captureGenerationRef.current) return
+      const context = audioContextRef.current!
+      const nodes = nodesRef.current[id]!
+      const rack = effectsRef.current[id] ??= createDeckEffects(context, nodes.filter.output, nodes.volume)
+      const selected = effectsStateRef.current[id].selected === effect ? null : effect
+      const deck = decksRef.current[id]
+      rack.set(selected, effectsStateRef.current[id].amount, deck.bpm ? deck.bpm * (1 + deck.tempo / 100) : null)
+      patchEffect(id, { selected, pending: false })
+    } catch {
+      if (generation === captureGenerationRef.current) patchEffect(id, { pending: false, error: 'Effect could not start. Click again to retry.' })
+    }
+  }, [ensureDeckGraph, patchEffect])
+
+  useEffect(() => {
+    for (const id of DECK_IDS) {
+      const deck = decksRef.current[id]
+      const effect = effectsStateRef.current[id]
+      effectsRef.current[id]?.set(effect.selected, effect.amount, deck.bpm ? deck.bpm * (1 + deck.tempo / 100) : null)
+    }
+  }, [decks.a.bpm, decks.a.tempo, decks.b.bpm, decks.b.tempo])
 
   const createMasterCapture = useCallback(async (): Promise<MasterCaptureHandle> => {
     const captureGeneration = captureGenerationRef.current
@@ -1031,6 +943,104 @@ export function useDjMixer() {
     return { stream: destination.stream, release }
   }, [ensureDeckGraph])
 
+  // Call synchronously from the demo click, before fetching/decoding audio.
+  const unlockAudio = useCallback(async () => {
+    try {
+      await Promise.all(DECK_IDS.map(ensureDeckGraph))
+      return true
+    } catch {
+      setGestureStatus('Sound could not start. Press Start performance to retry.')
+      return false
+    }
+  }, [ensureDeckGraph])
+
+  const getPlaybackTime = useCallback((id: DeckId) => (
+    deckLoopsRef.current[id]?.position()
+      ?? audioElementsRef.current[id]?.currentTime
+      ?? decksRef.current[id].currentTime
+  ), [])
+
+  const clearDeckLoop = useCallback((id: DeckId) => {
+    loopRequestRef.current[id] += 1
+    const loop = deckLoopsRef.current[id]
+    const deck = decksRef.current[id]
+    loop?.pause()
+    delete deckLoopsRef.current[id]
+    const media = nodesRef.current[id]?.mediaGain
+    if (media) media.gain.value = 1
+    if (loop || deck.loopPending || deck.loopMessage) {
+      patchDeck(id, { beatLoop: null, loopPending: false, loopMessage: null })
+    }
+  }, [patchDeck])
+
+  const leaveDeckLoop = useCallback(async (id: DeckId, position: number) => {
+    const loop = deckLoopsRef.current[id]
+    const audio = audioElementsRef.current[id]
+    if (!loop || !audio) return
+    const request = ++loopRequestRef.current[id]
+    patchDeck(id, { loopPending: true, loopMessage: null })
+    try {
+      audio.currentTime = position
+      if (decksRef.current[id].playing) await audio.play()
+      if (request !== loopRequestRef.current[id]) return
+      clearDeckLoop(id)
+      patchDeck(id, { currentTime: audio.currentTime, playing: !audio.paused })
+    } catch {
+      if (request !== loopRequestRef.current[id]) return
+      audio.pause()
+      patchDeck(id, { loopPending: false, loopMessage: 'Could not resume the track. Try leaving the loop again.' })
+    }
+  }, [clearDeckLoop, patchDeck])
+
+  const toggleBeatLoop = useCallback(async (id: DeckId) => {
+    const deck = decksRef.current[id]
+    if (deck.loopPending) return
+    const active = deckLoopsRef.current[id]
+    if (active) return leaveDeckLoop(id, active.position())
+    const unavailable = deckLoopUnavailable(deck, Boolean(bpmSyncRef.current))
+    const audio = audioElementsRef.current[id]
+    const file = deckFilesRef.current[id]
+    if (unavailable || !audio || !file || file.size > MAX_TRACK_ANALYSIS_BYTES) {
+      patchDeck(id, { loopMessage: unavailable ?? 'Choose a track under 32 MiB to loop.' })
+      return
+    }
+    cancelAirMixRef.current()
+    const request = ++loopRequestRef.current[id]
+    patchDeck(id, { loopPending: true, loopMessage: null })
+    try {
+      await ensureDeckGraph(id)
+      if (request !== loopRequestRef.current[id]) return
+      const context = audioContextRef.current!
+      const engine = await import('../lib/deckLoop')
+      if (request !== loopRequestRef.current[id]) return
+      const decoded = await context.decodeAudioData(await file.arrayBuffer())
+      if (request !== loopRequestRef.current[id]) return
+      const current = decksRef.current[id]
+      const offset = current.authoredBarOffsetSeconds
+        ?? (current.beatGridConfidence >= 0.65 ? current.beats[0]?.timeSeconds : null)
+        ?? current.cuePoint
+        ?? 0
+      const range = engine.fourBeatRange(audio.currentTime, decoded.duration, current.bpm ?? 0, offset)
+      if (!range) throw new Error('This track has no complete four-beat loop.')
+      const nodes = nodesRef.current[id]!
+      const loop = engine.createDeckLoop(context, nodes.input, decoded, range, audio.currentTime)
+      const playing = !audio.paused
+      if (playing) loop.play()
+      deckLoopsRef.current[id] = loop
+      nodes.mediaGain.gain.value = 0
+      audio.pause()
+      patchDeck(id, { beatLoop: loop.range, currentTime: loop.position(), playing, loopPending: false })
+    } catch (error) {
+      if (request !== loopRequestRef.current[id]) return
+      patchDeck(id, {
+        loopPending: false,
+        loopMessage: error instanceof Error && error.message.startsWith('This track has no')
+          ? error.message
+          : 'Could not prepare the loop. Try again or choose another track.',
+      })
+    }
+  }, [ensureDeckGraph, leaveDeckLoop, patchDeck])
+
   const resetDeckAudioParameters = useCallback((id: DeckId) => {
     const audio = audioElementsRef.current[id]
     if (audio) {
@@ -1040,33 +1050,29 @@ export function useDjMixer() {
     const context = audioContextRef.current
     const nodes = nodesRef.current[id]
     if (!context || !nodes) return
-    const frequencies = bipolarFilterFrequencies(DJ_NEUTRAL_VALUES.filter)
-    const resonance = bipolarFilterResonance(DJ_NEUTRAL_VALUES.filter)
     nodes.volume.gain.setTargetAtTime(
       channelGainFromPercent(DJ_NEUTRAL_VALUES.volume),
       context.currentTime,
       0.035,
     )
-    nodes.highpass.frequency.setTargetAtTime(frequencies.highpass, context.currentTime, 0.035)
-    nodes.lowpass.frequency.setTargetAtTime(frequencies.lowpass, context.currentTime, 0.035)
-    nodes.highpass.Q.setTargetAtTime(resonance, context.currentTime, 0.035)
-    nodes.lowpass.Q.setTargetAtTime(resonance, context.currentTime, 0.035)
+    nodes.filter.set(DJ_NEUTRAL_VALUES.filter, 0.035)
   }, [])
 
   const loadFile = useCallback(
     async (id: DeckId, file?: File, options: LoadFileOptions = {}) => {
       if (!file) return false
-      cancelAirMixRef.current()
-      if (
-        demoGenerationRef.current &&
-        options.demoGeneration !== demoGenerationRef.current
-      ) {
-        cancelDemoMix()
-      }
       try {
         validateAudioFile(file)
         const audio = audioElementsRef.current[id]
         if (!audio) throw new Error(`${deckLabel(id)} is not ready.`)
+        cancelAirMixRef.current()
+        clearDeckLoop(id)
+        if (
+          demoGenerationRef.current &&
+          options.demoGeneration !== demoGenerationRef.current
+        ) {
+          cancelDemoMix()
+        }
         // Every accepted source needs a fresh trusted Start click before air
         // transport can rely on browser audio permission again.
         setPerformanceAudioReady(false)
@@ -1096,6 +1102,7 @@ export function useDjMixer() {
         if (objectUrlsRef.current[id]) URL.revokeObjectURL(objectUrlsRef.current[id] ?? '')
         const nextUrl = URL.createObjectURL(file)
         objectUrlsRef.current[id] = nextUrl
+        deckFilesRef.current[id] = file
         audio.pause()
         audio.src = nextUrl
         audio.loop = options.loop ?? false
@@ -1139,44 +1146,8 @@ export function useDjMixer() {
           queueTrackAnalysis(id, file, requestId, knownBpm)
           return true
         }
-        if (!shouldAutoAnalyzeBpm(file)) {
-          if (file.size > MAX_TRACK_ANALYSIS_BYTES) {
-            patchDeck(id, {
-              bpm: null,
-              bpmStatus: 'Tap BPM to set tempo',
-            })
-            queueTrackAnalysis(id, file, requestId)
-            return true
-          }
-          patchDeck(id, {
-            bpm: null,
-            bpmStatus: 'Analyzing BPM with the full waveform…',
-          })
-          queueTrackAnalysis(id, file, requestId)
-          return true
-        }
-        try {
-          const result = await bpmAnalysisQueue.enqueue(
-            file,
-            () => bpmRequestRef.current[id] === requestId,
-            () => {
-              if (bpmRequestRef.current[id] === requestId) {
-                patchDeck(id, { bpmStatus: 'Analyzing BPM…' })
-              }
-            },
-          )
-          if (result.status === 'stale') return false
-          patchDeck(id, {
-            bpm: result.bpm,
-            bpmStatus: result.bpm ? `${result.bpm} BPM detected` : 'Tap BPM to set tempo',
-          })
-          queueTrackAnalysis(id, file, requestId, result.bpm)
-        } catch {
-          if (bpmRequestRef.current[id] === requestId) {
-            patchDeck(id, { bpm: null, bpmStatus: 'Tap BPM to set tempo' })
-            queueTrackAnalysis(id, file, requestId)
-          }
-        }
+        if (file.size > MAX_TRACK_ANALYSIS_BYTES) patchDeck(id, { bpmStatus: 'Tap BPM to set tempo' })
+        queueTrackAnalysis(id, file, requestId)
         return true
       } catch (error) {
         patchDeck(id, {
@@ -1186,8 +1157,8 @@ export function useDjMixer() {
       }
     },
     [
-      bpmAnalysisQueue,
       cancelDemoMix,
+      clearDeckLoop,
       disarmGesture,
       patchDeck,
       queueTrackAnalysis,
@@ -1201,6 +1172,20 @@ export function useDjMixer() {
       const audio = audioElementsRef.current[id]
       if (!audio || !decksRef.current[id].loaded) return
       try {
+        const loop = deckLoopsRef.current[id]
+        if (loop) {
+          const request = ++loopRequestRef.current[id]
+          audio.pause()
+          const playing = !decksRef.current[id].playing
+          if (playing) {
+            await ensureDeckGraph(id)
+            if (loopRequestRef.current[id] !== request) return
+            loop.play()
+          } else loop.pause()
+          patchDeck(id, { playing, currentTime: loop.position(), loopPending: false, loopMessage: null })
+          return
+        }
+        if (decksRef.current[id].loopPending) clearDeckLoop(id)
         if (!audio.paused) {
           audio.pause()
           return
@@ -1214,7 +1199,7 @@ export function useDjMixer() {
         })
       }
     },
-    [ensureDeckGraph, patchDeck],
+    [clearDeckLoop, ensureDeckGraph, patchDeck],
   )
 
   const toggleBoth = useCallback(async () => {
@@ -1225,6 +1210,12 @@ export function useDjMixer() {
       return
     }
     const shouldPause = readyIds.some((id) => decksRef.current[id].playing)
+    if (readyIds.some((id) => decksRef.current[id].beatLoop || decksRef.current[id].loopPending)) {
+      await Promise.all(readyIds
+        .filter((id) => decksRef.current[id].playing === shouldPause)
+        .map(togglePlayback))
+      return
+    }
     if (shouldPause) {
       for (const id of readyIds) audioElementsRef.current[id]?.pause()
       return
@@ -1247,9 +1238,9 @@ export function useDjMixer() {
       }
       setGestureStatus('The browser blocked one deck. Press play on each deck once.')
     }
-  }, [ensureDeckGraph, patchDeck])
+  }, [ensureDeckGraph, patchDeck, togglePlayback])
 
-  const startPerformance = useCallback(async () => {
+  const startPerformance = useCallback(async (preserveMix = false) => {
     cancelAirMixRef.current()
     const readyIds = DECK_IDS.filter((id) => decksRef.current[id].loaded)
     if (!readyIds.length) {
@@ -1258,7 +1249,8 @@ export function useDjMixer() {
     }
 
     const leadId: DeckId = readyIds.includes('a') ? 'a' : readyIds[0]
-    const primedIds = readyIds.filter((id) => id !== leadId)
+    const primedIds = readyIds.filter((id) => !deckLoopsRef.current[id]
+      && (preserveMix ? audioElementsRef.current[id]?.paused : id !== leadId))
     const leadAudio = audioElementsRef.current[leadId]
     if (!leadAudio) {
       patchDeck(leadId, { error: `${deckLabel(leadId)} is not ready.` })
@@ -1270,15 +1262,16 @@ export function useDjMixer() {
       const leadGraphReady = ensureDeckGraph(leadId)
       const playbackPromises: Promise<unknown>[] = []
 
-      if (leadAudio.paused) playbackPromises.push(leadAudio.play())
+      if (!preserveMix && leadAudio.paused && !deckLoopsRef.current[leadId]) playbackPromises.push(leadAudio.play())
       for (const id of primedIds) {
         const audio = audioElementsRef.current[id]
         if (!audio) throw new Error(`${deckLabel(id)} is not ready.`)
         const wasMuted = audio.muted
+        const parkedTime = audio.currentTime
         audio.muted = true
         const prime = audio.play().then(() => {
           audio.pause()
-          audio.currentTime = 0
+          audio.currentTime = preserveMix ? parkedTime : 0
           audio.muted = wasMuted
         }, (error) => {
           audio.muted = wasMuted
@@ -1288,17 +1281,19 @@ export function useDjMixer() {
       }
 
       await Promise.all([airMixReady, leadGraphReady, ...playbackPromises])
-      const leadCrossfader = sourceOnlyCrossfader(leadId)
-      crossfaderRef.current = leadCrossfader
-      setCrossfaderState(leadCrossfader)
-      updateCrossfadeNodes(leadCrossfader)
+      if (!preserveMix) {
+        const leadCrossfader = sourceOnlyCrossfader(leadId)
+        crossfaderRef.current = leadCrossfader
+        setCrossfaderState(leadCrossfader)
+        updateCrossfadeNodes(leadCrossfader)
+        activeDeckRef.current = leadId
+        setActiveDeck(leadId)
+      }
       for (const id of readyIds) patchDeck(id, { error: null })
       setPerformanceAudioReady(true)
       performanceAudioReadyRef.current = true
-      activeDeckRef.current = leadId
-      setActiveDeck(leadId)
       setGestureStatus(
-        primedIds.length
+        preserveMix ? 'Transitions enabled · your mix is unchanged' : primedIds.length
           ? `${deckLabel(leadId)} playing · ${deckLabel(primedIds[0])} ready for air control`
           : `${deckLabel(leadId)} playing · hand controls ready`,
       )
@@ -1318,10 +1313,11 @@ export function useDjMixer() {
       return true
     } catch (error) {
       for (const id of readyIds) {
+        if (preserveMix && !primedIds.includes(id)) continue
         const audio = audioElementsRef.current[id]
         if (audio) {
           audio.pause()
-          audio.muted = false
+          if (!preserveMix) audio.muted = false
         }
         patchDeck(id, { playing: false })
       }
@@ -1330,8 +1326,8 @@ export function useDjMixer() {
       const message = error instanceof Error
         ? error.message
         : 'The browser could not enable performance audio.'
-      patchDeck(leadId, { error: message })
-      setGestureStatus('Sound is still locked · press Start performance again')
+      patchDeck(preserveMix ? primedIds[0] ?? leadId : leadId, { error: message })
+      setGestureStatus(preserveMix ? 'Press Enable transitions to retry' : 'Sound is still locked · press Start performance again')
       return false
     }
   }, [ensureDeckGraph, patchDeck, updateCrossfadeNodes])
@@ -1341,11 +1337,24 @@ export function useDjMixer() {
       cancelAirMixRef.current()
       const audio = audioElementsRef.current[id]
       if (!audio || !Number.isFinite(audio.duration)) return
-      audio.currentTime = clamp(time, 0, audio.duration)
+      const position = clamp(time, 0, audio.duration)
+      if (deckLoopsRef.current[id]) {
+        void leaveDeckLoop(id, position)
+        return
+      }
+      if (decksRef.current[id].loopPending) clearDeckLoop(id)
+      audio.currentTime = position
       patchDeck(id, { currentTime: audio.currentTime })
     },
-    [patchDeck],
+    [clearDeckLoop, leaveDeckLoop, patchDeck],
   )
+
+  const setCuePoint = useCallback((id: DeckId) => {
+    const deck = decksRef.current[id]
+    if (!deck.loaded || !deck.duration) return
+    const cuePoint = clamp(getPlaybackTime(id), 0, Math.max(0, deck.duration - 0.001))
+    patchDeck(id, { cuePoint, loopMessage: null })
+  }, [getPlaybackTime, patchDeck])
 
   const cueDeck = useCallback(
     (id: DeckId) => {
@@ -1353,10 +1362,12 @@ export function useDjMixer() {
       const audio = audioElementsRef.current[id]
       if (!audio || !decksRef.current[id].loaded) return
       audio.pause()
+      clearDeckLoop(id)
       try {
-        audio.currentTime = 0
-        patchDeck(id, { currentTime: 0, playing: false, error: null })
-        setGestureStatus(`${deckLabel(id)} returned to the start`)
+        const cue = decksRef.current[id].cuePoint
+        audio.currentTime = cue ?? 0
+        patchDeck(id, { currentTime: audio.currentTime, playing: false, error: null })
+        setGestureStatus(`${deckLabel(id)} returned to ${cue === null ? 'the start' : 'cue'}`)
       } catch (error) {
         patchDeck(id, {
           playing: false,
@@ -1364,7 +1375,7 @@ export function useDjMixer() {
         })
       }
     },
-    [patchDeck],
+    [clearDeckLoop, patchDeck],
   )
 
   const jumpToPhrase = useCallback(
@@ -1376,14 +1387,15 @@ export function useDjMixer() {
   )
 
   const setDeckVolume = useCallback(
-    (id: DeckId, value: number) => {
+    (id: DeckId, value: number, timeConstant = 0.045) => {
       const volume = Math.round(clamp(value, 0, 100))
+      if (volume === decksRef.current[id].volume) return
       const context = audioContextRef.current
       if (context && nodesRef.current[id]) {
         nodesRef.current[id].volume.gain.setTargetAtTime(
           channelGainFromPercent(volume),
           context.currentTime,
-          0.045,
+          timeConstant,
         )
       }
       patchDeck(id, { volume })
@@ -1479,6 +1491,8 @@ export function useDjMixer() {
       smoothedGestureRef.current = null
       lastGestureUpdateAtRef.current = 0
       handAssignmentRef.current = createHandAssignmentState()
+      trackedHandsRef.current = { left: null, right: null }
+      manualHandLocksRef.current = { volume: null, filter: null }
       for (const id of DECK_IDS) resetHandGestureSession(id)
       setGesturePhase('locked')
       if (filterDeck) {
@@ -1494,7 +1508,8 @@ export function useDjMixer() {
 
   const applyDeckTempo = useCallback(
     (id: DeckId, value: number) => {
-      const tempo = Math.round(clamp(value, -20, 20) * 10) / 10
+      // Keep full precision in playbackRate; round only when displaying tempo.
+      const tempo = clamp(value, -20, 20)
       const audio = audioElementsRef.current[id]
       if (audio) {
         audio.playbackRate = 1 + tempo / 100
@@ -1506,13 +1521,13 @@ export function useDjMixer() {
   )
 
   const releaseBpmSync = useCallback(
-    (message = 'Original BPMs restored') => {
+    (message = 'Original BPMs restored', restoreTempo = true) => {
       const snapshot = bpmSyncRef.current
       if (!snapshot) return false
       bpmSyncRef.current = null
       setBpmSync(null)
       for (const id of DECK_IDS) {
-        applyDeckTempo(id, snapshot.originalTempos[id])
+        if (restoreTempo) applyDeckTempo(id, snapshot.originalTempos[id])
         patchDeck(id, {
           bpmStatus: snapshot.originalStatuses[id],
           error: null,
@@ -1530,16 +1545,6 @@ export function useDjMixer() {
       crossfaderRef.current = next
       setCrossfaderState(next)
       updateCrossfadeNodes(next)
-    },
-    [updateCrossfadeNodes],
-  )
-
-  const setCrossfaderAudioOnly = useCallback(
-    (value: number) => {
-      const next = Math.round(clamp(value, -100, 100))
-      crossfaderRef.current = next
-      updateCrossfadeNodes(next)
-      return next
     },
     [updateCrossfadeNodes],
   )
@@ -1578,6 +1583,7 @@ export function useDjMixer() {
   cancelAirMixRef.current = cancelAirMix
 
   const startAirMix = useCallback(async () => {
+    if (DECK_IDS.some((id) => decksRef.current[id].beatLoop || decksRef.current[id].loopPending)) return false
     cancelAirMix(true)
     if (!performanceAudioReadyRef.current) {
       const copy = 'Press Start performance once before using Air Mix.'
@@ -1599,7 +1605,7 @@ export function useDjMixer() {
     if (airMixGenerationRef.current !== loadGeneration) return false
 
     // Air Mix owns the target tempo for the lifetime of this transition.
-    releaseBpmSync('Air Mix released BPM Sync')
+    releaseBpmSync('Air Mix takes over the matched tempos', false)
     const liveCurrentTime = (id: DeckId) => {
       const currentTime = audioElementsRef.current[id]?.currentTime
       return typeof currentTime === 'number' && Number.isFinite(currentTime)
@@ -1724,6 +1730,18 @@ export function useDjMixer() {
           // Mark the target before awaiting play() so cancellation during the
           // pending browser promise can still restore its exact entry point.
           run.startedTarget = true
+          if (plan.mode === 'demo-air-mix') {
+            const source = decksRef.current[plan.sourceId]
+            const target = decksRef.current[plan.targetId]
+            const sourceAudio = audioElementsRef.current[plan.sourceId]
+            const entry = sourceAudio && source.bpm && target.bpm
+              ? alignedBeatTime(
+                { time: sourceAudio.currentTime, bpm: source.bpm / (source.authoredBeatsPerBar ?? 4), offset: source.authoredBarOffsetSeconds ?? 0 },
+                { time: targetAudio.currentTime, bpm: target.bpm / (target.authoredBeatsPerBar ?? 4), offset: target.authoredBarOffsetSeconds ?? 0 },
+                targetAudio.duration,
+              ) : null
+            if (entry !== null) targetAudio.currentTime = entry
+          }
           await targetAudio.play()
           if (airMixGenerationRef.current !== generation || airMixRunRef.current !== run) {
             targetAudio.pause()
@@ -1739,7 +1757,16 @@ export function useDjMixer() {
         return failRun(error)
       }
 
-      let startedAt: number | null = null
+      const context = audioContextRef.current
+      const gainA = nodesRef.current.a?.crossfade.gain
+      const gainB = nodesRef.current.b?.crossfade.gain
+      if (!context || !gainA || !gainB) return failRun(new Error('The mixer audio graph is unavailable.'))
+      const audioStartedAt = context.currentTime
+      try {
+        scheduleEqualPowerFade(gainA, gainB, plan.sourceId, audioStartedAt, run.fadeDurationMs / 1000)
+      } catch (error) {
+        return failRun(error)
+      }
       let lastPublishedProgress = -1
       let lastPublishedAt = -Infinity
       setAirMix({
@@ -1755,14 +1782,12 @@ export function useDjMixer() {
 
       const tick = (now: number) => {
         if (airMixGenerationRef.current !== generation || airMixRunRef.current !== run) return
-        startedAt ??= now
-        const progress = clamp((now - startedAt) / run.fadeDurationMs, 0, 1)
+        const progress = clamp((context.currentTime - audioStartedAt) * 1000 / run.fadeDurationMs, 0, 1)
         const eased = progress * progress * (3 - 2 * progress)
         const sourcePosition = sourceOnlyCrossfader(plan.sourceId)
         const targetPosition = sourceOnlyCrossfader(plan.targetId)
-        const nextCrossfader = setCrossfaderAudioOnly(
-          sourcePosition + (targetPosition - sourcePosition) * eased,
-        )
+        const nextCrossfader = Math.round(sourcePosition + (targetPosition - sourcePosition) * eased)
+        crossfaderRef.current = nextCrossfader
         if (
           progress === 1 ||
           (progress - lastPublishedProgress >= 0.02 && now - lastPublishedAt >= 80)
@@ -1851,23 +1876,38 @@ export function useDjMixer() {
     patchDeck,
     releaseBpmSync,
     setCrossfader,
-    setCrossfaderAudioOnly,
   ])
 
   const claimManualControl = useCallback(
     (control: DjControl, deck: DeckId = activeDeck) => {
       cancelAirMixRef.current()
       const label = control === 'volume' ? 'level' : control
-      disarmGesture(
-        control === 'crossfader'
+      const message = control === 'crossfader'
           ? 'Crossfader under manual control'
-          : `${deckLabel(deck)} ${label} under manual control`,
-      )
+          : `${deckLabel(deck)} ${label} under manual control`
+      if (!performanceGestureInputEnabledRef.current || gestureClutchRef.current.phase !== 'locked') {
+        disarmGesture(message)
+        return
+      }
+      const hands = trackedHandsRef.current
+      const swapped = performanceHandsSwappedRef.current
+      if (control === 'volume') {
+        manualHandLocksRef.current.volume = isMixingHand(swapped ? hands.right : hands.left, true) ? performance.now() : null
+        handPositionGesturesRef.current[deck] = null
+        handReadingsRef.current[deck].volume = null
+      } else if (control === 'filter') {
+        manualHandLocksRef.current.filter = isMixingHand(swapped ? hands.left : hands.right, true) ? performance.now() : null
+        cancelHandFilterRelease(deck)
+        handFilterGesturesRef.current[deck] = createFilterGestureState()
+        handReadingsRef.current[deck].filter = null
+      }
+      setGestureStatus(message)
     },
-    [activeDeck, disarmGesture],
+    [activeDeck, cancelHandFilterRelease, disarmGesture],
   )
 
   const toggleBpmSync = useCallback(() => {
+    if (DECK_IDS.some((id) => decksRef.current[id].beatLoop || decksRef.current[id].loopPending)) return
     cancelAirMixRef.current()
     if (bpmSyncRef.current) {
       releaseBpmSync()
@@ -1930,10 +1970,42 @@ export function useDjMixer() {
     setGestureStatus(`${message} · click BPM Sync again to restore`)
   }, [applyDeckTempo, patchDeck, releaseBpmSync])
 
+  const alignBeats = useCallback(() => {
+    const snapshot = bpmSyncRef.current
+    if (!snapshot) { setBpmSyncMessage('Match BPM first, then align the beats.'); return false }
+    const source = decksRef.current[snapshot.masterId]
+    const target = decksRef.current[snapshot.targetId]
+    const sourceAudio = audioElementsRef.current[snapshot.masterId]
+    const targetAudio = audioElementsRef.current[snapshot.targetId]
+    if (sourceAudio?.paused || targetAudio?.paused) {
+      setBpmSyncMessage('Start both decks, then align their beats. Keep the incoming deck quiet with the crossfader.')
+      return false
+    }
+    const reliable = (deck: DeckState) => deck.sourceKind === 'demo' || deck.beatGridConfidence >= 0.65
+    if (!sourceAudio || !targetAudio || !source.bpm || !target.bpm || !reliable(source) || !reliable(target)) {
+      setBpmSyncMessage('A reliable beat grid is needed. Use the waveform to align by ear.')
+      return false
+    }
+    const time = alignedBeatTime(
+      { time: sourceAudio.currentTime, bpm: source.bpm, offset: source.authoredBarOffsetSeconds ?? source.beats[0]?.timeSeconds ?? 0 },
+      { time: targetAudio.currentTime, bpm: target.bpm, offset: target.authoredBarOffsetSeconds ?? target.beats[0]?.timeSeconds ?? 0 },
+      targetAudio.duration,
+    )
+    if (time === null) { setBpmSyncMessage('No matching beat inside this track. Move away from its edge and retry.'); return false }
+    try {
+      targetAudio.currentTime = time
+      patchDeck(snapshot.targetId, { currentTime: time })
+      setBpmSyncMessage(`${deckLabel(snapshot.targetId)} beat aligned once · listen and nudge if needed`)
+      return true
+    } catch {
+      setBpmSyncMessage('This track cannot seek yet. Wait for it to load and retry.')
+      return false
+    }
+  }, [patchDeck])
+
   const resetControl = useCallback(
     (control: DjControl = selectedControl, deck: DeckId = activeDeck) => {
-      cancelAirMixRef.current()
-      disarmGesture()
+      claimManualControl(control, deck)
       if (control === 'crossfader') {
         setCrossfader(DJ_NEUTRAL_VALUES.crossfader)
         setGestureStatus('Crossfader centered')
@@ -1950,7 +2022,7 @@ export function useDjMixer() {
     [
       activeDeck,
       selectedControl,
-      disarmGesture,
+      claimManualControl,
       setCrossfader,
       setDeckFilter,
       setDeckVolume,
@@ -2057,6 +2129,10 @@ export function useDjMixer() {
 
   const tapTempo = useCallback(
     (id: DeckId) => {
+      if (decksRef.current[id].beatLoop || decksRef.current[id].loopPending) {
+        patchDeck(id, { bpmStatus: 'Exit the loop to tap a new BPM.' })
+        return
+      }
       cancelAirMixRef.current()
       releaseBpmSync('Tap BPM released BPM Sync')
       const now = performance.now()
@@ -2065,8 +2141,10 @@ export function useDjMixer() {
       tapTimesRef.current[id] = recent.slice(-8)
       const bpm = bpmFromTapTimes(tapTimesRef.current[id])
       patchDeck(id, {
-        bpm,
+        bpm: bpm ?? decksRef.current[id].bpm,
         bpmStatus: bpm ? `${bpm} BPM tapped` : 'Keep tapping on the beat',
+        ...(bpm ? buildBeatGrid(decksRef.current[id].duration, bpm, decksRef.current[id].beats[0]?.timeSeconds ?? 0) : {}),
+        beatGridConfidence: 0,
       })
     },
     [patchDeck, releaseBpmSync],
@@ -2103,8 +2181,10 @@ export function useDjMixer() {
         return
       }
       const previousDeck = activeDeckRef.current
+      if (previousDeck === deck) return
+      const wasFiltering = handFilterGesturesRef.current[previousDeck].phase !== 'idle'
       for (const id of DECK_IDS) resetHandGestureSession(id)
-      if (previousDeck !== deck) {
+      if (wasFiltering) {
         setDeckFilter(previousDeck, DJ_NEUTRAL_VALUES.filter, 0.12)
       }
       activeDeckRef.current = deck
@@ -2124,9 +2204,14 @@ export function useDjMixer() {
         return
       }
       const enabled = !performanceControlsRef.current[control]
-      resetHandGestureSession(deck)
-      if (control === 'filter' && !enabled) {
-        setDeckFilter(deck, DJ_NEUTRAL_VALUES.filter, 0.12)
+      handReadingsRef.current[deck][control] = null
+      if (control === 'volume') {
+        handPositionGesturesRef.current[deck] = null
+      } else {
+        const wasFiltering = handFilterGesturesRef.current[deck].phase !== 'idle'
+        cancelHandFilterRelease(deck)
+        handFilterGesturesRef.current[deck] = createFilterGestureState()
+        if (wasFiltering) setDeckFilter(deck, DJ_NEUTRAL_VALUES.filter, 0.12)
       }
       const next = { ...performanceControlsRef.current, [control]: enabled }
       performanceControlsRef.current = next
@@ -2138,13 +2223,15 @@ export function useDjMixer() {
           : `${hand} ${control} off · ${deckLabel(deck)} value locked`,
       )
     },
-    [resetHandGestureSession, setDeckFilter],
+    [cancelHandFilterRelease, setDeckFilter],
   )
 
   const swapPerformanceHands = useCallback(() => {
     const deck = activeDeckRef.current
+    const wasFiltering = handFilterGesturesRef.current[deck].phase !== 'idle'
     for (const id of DECK_IDS) resetHandGestureSession(id)
-    setDeckFilter(deck, DJ_NEUTRAL_VALUES.filter, 0.12)
+    if (wasFiltering) setDeckFilter(deck, DJ_NEUTRAL_VALUES.filter, 0.12)
+    manualHandLocksRef.current = { volume: null, filter: null }
     const next = !performanceHandsSwappedRef.current
     performanceHandsSwappedRef.current = next
     setPerformanceHandsSwapped(next)
@@ -2155,21 +2242,32 @@ export function useDjMixer() {
     )
   }, [resetHandGestureSession, setDeckFilter])
 
+  const setGestureSensitivity = useCallback((sensitivity: GestureSensitivity) => {
+    if (sensitivity === gestureSensitivityRef.current) return
+    gestureSensitivityRef.current = sensitivity
+    setGestureSensitivityState(sensitivity)
+    for (const id of DECK_IDS) {
+      // Re-anchor active gestures at the audible setting. An already released
+      // filter keeps its pending return to neutral.
+      handPositionGesturesRef.current[id] = null
+      handReadingsRef.current[id] = { volume: null, filter: null }
+    }
+  }, [])
+
   const handleHandsFrame = useCallback(
-    (hands: HandSummary[]) => {
+    (hands: HandSummary[], now = performance.now()) => {
       if (!performanceGestureInputEnabledRef.current) return
-      const now = performance.now()
       const assignment = assignHandsToStableSlots(handAssignmentRef.current, hands, now)
       handAssignmentRef.current = assignment.state
+      trackedHandsRef.current = { left: assignment.left, right: assignment.right }
       const deck = activeDeckRef.current
-      const volumeHand = performanceHandsSwappedRef.current
-        ? assignment.right
-        : assignment.left
-      const filterHand = performanceHandsSwappedRef.current
-        ? assignment.left
-        : assignment.right
-      let anyOpen = false
-      const status: string[] = []
+      const swapped = performanceHandsSwappedRef.current
+      const volumeHand = swapped ? assignment.right : assignment.left
+      const filterHand = swapped ? assignment.left : assignment.right
+      const enabled = performanceControlsRef.current
+      const manual = manualHandLocksRef.current
+      const readings = handReadingsRef.current[deck]
+      const sensitivity = GESTURE_SENSITIVITY[gestureSensitivityRef.current]
 
       if (!decksRef.current[deck].loaded) {
         resetHandGestureSession(deck)
@@ -2178,107 +2276,79 @@ export function useDjMixer() {
         return
       }
 
-      const volumeOpen = Boolean(
-        performanceControlsRef.current.volume &&
-        volumeHand &&
-        volumeHand.count >= GESTURE_ENGAGE_FINGERS,
-      )
+      function updateManualLock(control: PerformanceControl, hand: HandSummary | null) {
+        const lastSeen = manual[control]
+        if (lastSeen === null) return
+        if (now - lastSeen >= GESTURE_CLUTCH_LOST_RELEASE_MS || (hand && !isMixingHand(hand, true))) {
+          manual[control] = null
+        } else if (hand) {
+          manual[control] = now
+        }
+      }
+      updateManualLock('volume', volumeHand)
+      updateManualLock('filter', filterHand)
+      const pickup = handPositionGesturesRef.current[deck]
+      const filterState = handFilterGesturesRef.current[deck]
+      const volumeOpen = enabled.volume && manual.volume === null && isMixingHand(volumeHand, !!pickup)
+      const filterOpen = enabled.filter && manual.filter === null && isMixingHand(filterHand, filterState.phase === 'armed')
+
       if (!volumeOpen || !volumeHand) {
         handPositionGesturesRef.current[deck] = null
-        status.push(`Left volume ${performanceControlsRef.current.volume ? 'ready' : 'off'}`)
+        readings.volume = null
       } else {
-        anyOpen = true
-        if (now - lastHandGestureUpdateAtRef.current[deck].volume < 55) {
-          status.push('Left volume held')
-        } else {
-          lastHandGestureUpdateAtRef.current[deck].volume = now
-          const input = 1 - volumeHand.y
-          let gesture = handPositionGesturesRef.current[deck]
-          if (gesture?.control !== 'volume' || gesture.deck !== deck) {
-            gesture = {
-              control: 'volume',
-              deck,
-              baselineInput: input,
-              baselineValue: decksRef.current[deck].volume,
-              samples: 1,
-              startedAt: now,
-              engaged: true,
-            }
-            handPositionGesturesRef.current[deck] = gesture
-          } else if (Math.abs(input - gesture.baselineInput) > POSITION_GESTURE_DEAD_ZONE) {
-            const target = relativeGestureValue(
-              gesture.baselineValue,
-              gesture.baselineInput,
-              input,
-              170,
-            )
-            const value = smoothBoundedControlValue(
-              decksRef.current[deck].volume,
-              target,
-              0,
-              100,
-              0.48,
-            )
-            setDeckVolume(deck, value)
-          }
-          status.push(`Left volume ${decksRef.current[deck].volume}%`)
+        const input = 1 - (volumeHand.controlY ?? volumeHand.y)
+        const current = decksRef.current[deck].volume
+        const elapsed = now - (readings.volume?.at ?? now)
+        if (!pickup || !readings.volume || elapsed > GESTURE_CLUTCH_LOST_RELEASE_MS) {
+          handPositionGesturesRef.current[deck] = { baselineInput: input, baselineValue: current }
+          readings.volume = { value: current, at: now }
+        } else if (elapsed >= 30) {
+          const target = clamp(relativeGestureValue(
+            pickup.baselineValue, pickup.baselineInput, input, VOLUME_GESTURE_SENSITIVITY * sensitivity,
+          ), 0, 100)
+          const value = followGesture(readings.volume.value, target, elapsed)
+          readings.volume = { value, at: now }
+          setDeckVolume(deck, value, HAND_AUDIO_RAMP_SECONDS)
         }
       }
 
-      const filterOpen = Boolean(
-        performanceControlsRef.current.filter &&
-        filterHand &&
-        filterHand.count >= GESTURE_ENGAGE_FINGERS,
-      )
       if (!filterOpen || !filterHand) {
-        const filterState = handFilterGesturesRef.current[deck]
-        if (filterState.phase !== 'idle') {
-          const transition = transitionFilterGesture(filterState, {
-            type: 'lost',
-            now,
-          })
-          handFilterGesturesRef.current[deck] = transition.state
-          if (
-            transition.command === 'schedule-neutral' &&
-            transition.state.phase === 'release-grace'
-          ) {
-            scheduleHandFilterRelease(deck, transition.state.releaseAt)
-          }
-        }
-        status.push(`Right filter ${performanceControlsRef.current.filter ? 'ready' : 'off'}`)
-      } else if (now - lastHandGestureUpdateAtRef.current[deck].filter < 55) {
-        anyOpen = true
-        status.push('Right filter held')
-      } else {
-        anyOpen = true
-        lastHandGestureUpdateAtRef.current[deck].filter = now
-        const transition = transitionFilterGesture(handFilterGesturesRef.current[deck], {
-          type: 'sample',
-          deck,
-          angle: filterHand.wristAngle,
-          currentValue: decksRef.current[deck].filter,
-          now,
-        })
+        const transition = transitionFilterGesture(filterState, { type: 'lost', now })
         handFilterGesturesRef.current[deck] = transition.state
-        if (transition.command === 'cancel-neutral') cancelHandFilterRelease(deck)
-        if (transition.target !== undefined) {
-          const value = smoothBoundedControlValue(
-            decksRef.current[deck].filter,
-            transition.target,
-            0,
-            100,
-            0.48,
-          )
-          setDeckFilter(deck, value)
+        readings.filter = null
+        if (transition.command === 'schedule-neutral' && transition.state.phase === 'release-grace') {
+          scheduleHandFilterRelease(deck, transition.state.releaseAt)
         }
-        status.push(`Right filter ${decksRef.current[deck].filter}%`)
+      } else {
+        const elapsed = now - (readings.filter?.at ?? now)
+        if (filterState.phase !== 'armed' || !readings.filter || elapsed >= 30) {
+          const current = decksRef.current[deck].filter
+          const transition = transitionFilterGesture(
+            filterState.phase === 'armed' && (!readings.filter || elapsed > GESTURE_CLUTCH_LOST_RELEASE_MS)
+              ? createFilterGestureState()
+              : filterState,
+            { type: 'sample', deck, angle: filterHand.wristAngle, currentValue: current, now, sensitivity },
+          )
+          handFilterGesturesRef.current[deck] = transition.state
+          if (transition.command === 'cancel-neutral' || transition.command === 'reset-neutral') {
+            cancelHandFilterRelease(deck)
+          }
+          if (transition.command === 'reset-neutral') setDeckFilter(deck, DJ_NEUTRAL_VALUES.filter, 0.12)
+          const previous = readings.filter?.value ?? current
+          const value = transition.target === undefined ? current : followGesture(previous, transition.target, elapsed)
+          readings.filter = { value, at: now }
+          if (transition.target !== undefined) setDeckFilter(deck, value, HAND_AUDIO_RAMP_SECONDS)
+        }
       }
 
+      const anyOpen = Boolean(volumeOpen || filterOpen)
       gestureEngagedRef.current = anyOpen
       setGesturePhase(anyOpen ? 'armed' : 'locked')
-      if (anyOpen || now - lastGestureUpdateAtRef.current > 280) {
+      if (now - lastGestureUpdateAtRef.current >= 80) {
         lastGestureUpdateAtRef.current = now
-        setGestureStatus(status.length ? status.join(' · ') : 'Waiting for a hand')
+        const volume = !enabled.volume ? 'off' : manual.volume !== null ? 'release to grab' : volumeOpen ? `${decksRef.current[deck].volume}%` : 'ready'
+        const filter = !enabled.filter ? 'off' : manual.filter !== null ? 'release to grab' : filterOpen ? `${decksRef.current[deck].filter}%` : 'ready'
+        setGestureStatus(`Left volume ${volume} · Right filter ${filter}`)
       }
     },
     [
@@ -2326,7 +2396,7 @@ export function useDjMixer() {
           )
           return
         }
-        if (transition.feedback === 'armed' || transition.target === undefined) {
+        if (transition.target === undefined) {
           setGestureStatus(`${deckLabel(activeDeck)} filter held · rotate your wrist`)
           return
         }
@@ -2497,7 +2567,7 @@ export function useDjMixer() {
           gestureEngagedRef.current = true
           setGesturePhase('armed')
         }
-        if (Math.abs(frame.x - gesture.baselineInput) <= POSITION_GESTURE_DEAD_ZONE) {
+        if (Math.abs(frame.x - gesture.baselineInput) <= POSITION_GESTURE_DEAD_ZONE && crossfaderRef.current === gesture.baselineValue) {
           setGestureStatus('Crossfader armed · move left or right')
           return
         }
@@ -2548,7 +2618,7 @@ export function useDjMixer() {
           )
           return
         }
-        if (Math.abs(input - gesture.baselineInput) <= POSITION_GESTURE_DEAD_ZONE) {
+        if (Math.abs(input - gesture.baselineInput) <= POSITION_GESTURE_DEAD_ZONE && decksRef.current[activeDeck].volume === gesture.baselineValue) {
           setGestureStatus(`${deckLabel(activeDeck)} level armed · move up or down`)
           return
         }
@@ -2556,7 +2626,7 @@ export function useDjMixer() {
           gesture.baselineValue,
           gesture.baselineInput,
           input,
-          170,
+          VOLUME_GESTURE_SENSITIVITY,
         )
         const previous =
           smoothedGestureRef.current?.control === 'volume' &&
@@ -2589,12 +2659,20 @@ export function useDjMixer() {
       if (!audio) continue
       const updateMetadata = () =>
         patchDeck(id, { duration: Number.isFinite(audio.duration) ? audio.duration : 0 })
-      const updateTime = () => patchDeck(id, { currentTime: audio.currentTime })
-      const markPlaying = () => patchDeck(id, { playing: true, error: null })
-      const markPaused = () => patchDeck(id, { playing: false })
-      const markEnded = () =>
-        patchDeck(id, { playing: false, currentTime: decksRef.current[id].duration })
-      const markError = () =>
+      const updateTime = () => {
+        if (!deckLoopsRef.current[id]) patchDeck(id, { currentTime: audio.currentTime })
+      }
+      const markPlaying = () => {
+        if (!deckLoopsRef.current[id] && !audio.paused) patchDeck(id, { playing: true, error: null })
+      }
+      const markPaused = () => {
+        if (!deckLoopsRef.current[id] && audio.paused) patchDeck(id, { playing: false })
+      }
+      const markEnded = () => {
+        if (!deckLoopsRef.current[id]) patchDeck(id, { playing: false, currentTime: decksRef.current[id].duration })
+      }
+      const markError = () => {
+        clearDeckLoop(id)
         patchDeck(id, {
           loaded: false,
           playing: false,
@@ -2602,6 +2680,7 @@ export function useDjMixer() {
           bpmStatus: 'Replace this track to continue',
           error: 'This browser could not decode the selected audio file.',
         })
+      }
       audio.addEventListener('loadedmetadata', updateMetadata)
       audio.addEventListener('durationchange', updateMetadata)
       audio.addEventListener('timeupdate', updateTime)
@@ -2620,16 +2699,19 @@ export function useDjMixer() {
       })
     }
     return () => cleanups.forEach((cleanup) => cleanup())
-  }, [patchDeck])
+  }, [clearDeckLoop, patchDeck])
 
   useEffect(() => {
     const objectUrls = objectUrlsRef.current
+    const loops = deckLoopsRef.current
+    const loopRequests = loopRequestRef.current
     const bpmRequests = bpmRequestRef.current
     const demoGeneration = demoGenerationRef
     const captureReleases = masterCaptureReleasesRef.current
     const captureGeneration = captureGenerationRef
     const handFilterReleaseTimers = handFilterReleaseTimersRef.current
     const audioElements = audioElementsRef.current
+    const effectRacks = effectsRef.current
     return () => {
       airMixGenerationRef.current += 1
       const airMixRun = airMixRunRef.current
@@ -2661,11 +2743,15 @@ export function useDjMixer() {
       stopMeter()
       if (filterReleaseTimerRef.current !== null) clearTimeout(filterReleaseTimerRef.current)
       for (const id of DECK_IDS) {
+        loopRequests[id] += 1
+        loops[id]?.pause()
+        delete loops[id]
         const handFilterTimer = handFilterReleaseTimers[id]
         if (handFilterTimer !== null) clearTimeout(handFilterTimer)
         if (objectUrls[id]) URL.revokeObjectURL(objectUrls[id] ?? '')
       }
       for (const release of [...captureReleases]) release()
+      for (const id of DECK_IDS) effectRacks[id]?.dispose()
       const context = audioContextRef.current
       if (context && context.state !== 'closed') void context.close()
       masterNodeRef.current = null
@@ -2674,11 +2760,17 @@ export function useDjMixer() {
 
   return {
     decks,
+    effects,
+    toggleEffect,
+    setEffectAmount,
     crossfader,
     activeDeck,
     selectedControl,
     performanceControls,
     performanceHandsSwapped,
+    gestureSensitivity,
+    setGestureSensitivity,
+    trackedHands: trackedHandsRef.current,
     performanceAudioReady,
     airMix,
     gestureStatus,
@@ -2691,6 +2783,8 @@ export function useDjMixer() {
     bpmSyncMaster: bpmSync?.masterId ?? null,
     bpmSyncTarget: bpmSync?.targetId ?? null,
     createMasterCapture,
+    unlockAudio,
+    getPlaybackTime,
     setAudioElement,
     cancelDemoMix,
     loadFile,
@@ -2701,6 +2795,8 @@ export function useDjMixer() {
     startAirMix,
     cancelAirMix,
     cueDeck,
+    setCuePoint,
+    toggleBeatLoop,
     seek,
     jumpToPhrase,
     setDeckVolume,
@@ -2708,6 +2804,7 @@ export function useDjMixer() {
     setCrossfader,
     claimManualControl,
     toggleBpmSync,
+    alignBeats,
     tapTempo,
     selectControl,
     selectPerformanceDeck,
