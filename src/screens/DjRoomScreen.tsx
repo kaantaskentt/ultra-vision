@@ -739,6 +739,7 @@ export function DjRoomScreen({
         <div
           ref={cameraShellRef}
           className="uv-camera-shell"
+          data-camera-entry={cameraCheckPending ? (cameraCheckConfirmed ? 'confirmed' : 'open') : undefined}
           aria-hidden={step === 'tracks' ? 'true' : undefined}
         >
           <CameraStage
@@ -757,10 +758,21 @@ export function DjRoomScreen({
               </div>
             ) : undefined}
             overlay={checkingCamera ? (
-              <output className="uv-hand-check" data-confirmed={cameraCheckConfirmed}>
-                {cameraCheckConfirmed ? <Check aria-hidden="true" /> : <Hand aria-hidden="true" />}
-                <span>{cameraCheckConfirmed ? 'Hand tracking ready' : `${handsDetected} of 2 hands detected`}</span>
-              </output>
+              <>
+                {cameraGeometry && vision.analysis.hands.map((hand) => {
+                  const point = mapCameraPointToStage(hand.x, hand.y, cameraGeometry)
+                  return point.visible && <span
+                    key={hand.id}
+                    className="uv-hand-lock"
+                    aria-hidden="true"
+                    style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }}
+                  />
+                })}
+                <output className="uv-hand-check" data-confirmed={cameraCheckConfirmed}>
+                  {cameraCheckConfirmed ? <Check aria-hidden="true" /> : <Hand aria-hidden="true" />}
+                  <span>{cameraCheckConfirmed ? 'Hand tracking ready' : `${handsDetected} of 2 hands detected`}</span>
+                </output>
+              </>
             ) : step === 'perform' && vision.status === 'running' ? (
               <div className="uv-live-readout">
                 <span><Hand aria-hidden="true" /> {anyPointing ? 'Small movements aim the cursor · hold to select' : mixer.gestureStatus}</span>
