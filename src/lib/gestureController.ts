@@ -9,6 +9,7 @@ export const GESTURE_CLUTCH_LOST_RELEASE_MS = 220
 const FILTER_GESTURE_DEAD_ZONE = (4 * Math.PI) / 180
 const FILTER_GESTURE_SWEEP = (42 * Math.PI) / 180
 export const HAND_CONTROL_SENSITIVITY = 0.75
+const FILTER_GESTURE_SENSITIVITY = HAND_CONTROL_SENSITIVITY * 0.9
 export const VOLUME_GESTURE_SENSITIVITY = 170 * HAND_CONTROL_SENSITIVITY
 export const GESTURE_SENSITIVITY = { fine: 0.65, balanced: 1, responsive: 1.45 } as const
 export type GestureSensitivity = keyof typeof GESTURE_SENSITIVITY
@@ -156,7 +157,7 @@ export function filterValueFromGesture(
 ) {
   const delta = shortestAngleDelta(currentAngle, baselineAngle)
   const adjusted = Math.sign(delta) * Math.max(0, Math.abs(delta) - FILTER_GESTURE_DEAD_ZONE)
-  return clamp(baselineValue + (adjusted / FILTER_GESTURE_SWEEP) * 50 * HAND_CONTROL_SENSITIVITY * sensitivity, 0, 100)
+  return clamp(baselineValue + (adjusted / FILTER_GESTURE_SWEEP) * 50 * FILTER_GESTURE_SENSITIVITY * sensitivity, 0, 100)
 }
 
 function beginPickup(

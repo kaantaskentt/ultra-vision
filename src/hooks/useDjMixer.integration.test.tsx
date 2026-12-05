@@ -366,19 +366,19 @@ describe('DJ mixer filter gesture integration', () => {
       vi.advanceTimersByTime(80)
       current.handleGestureFrame(openHand((-25 * Math.PI) / 180, { fingers: 2 }))
     })
-    expect(current.decks.a.filter).toBe(73)
+    expect(current.decks.a.filter).toBe(74)
     expect(current.gestureStatus).toContain('close fist to return to 50%')
 
     await act(async () => {
       vi.advanceTimersByTime(80)
       current.handleGestureFrame(closedHand((-25 * Math.PI) / 180))
     })
-    expect(current.decks.a.filter).toBe(73)
+    expect(current.decks.a.filter).toBe(74)
     expect(current.gestureStatus).toBe('Keep your fist closed to release')
 
     const context = FakeAudioContext.instances[0]
-    const moved = bipolarFilterFrequencies(73)
-    const movedQ = bipolarFilterResonance(73)
+    const moved = bipolarFilterFrequencies(74)
+    const movedQ = bipolarFilterResonance(74)
     expect(context.filters[0].frequency.setTargetAtTime).toHaveBeenLastCalledWith(
       moved.highpass,
       4,
