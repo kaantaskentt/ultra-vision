@@ -14,6 +14,7 @@ export type AirTargetId =
   | 'fx-flanger'
   | 'fx-echo'
   | 'fx-delay'
+  | 'fx-reset'
 
 export type AirTargetRect = Readonly<{
   left: number
@@ -33,12 +34,12 @@ const AIR_TARGET_IDS: readonly AirTargetId[] = [
   'play-b',
   'volume',
   'filter',
-  'fx-phaser', 'fx-flanger', 'fx-echo', 'fx-delay',
+  'fx-phaser', 'fx-flanger', 'fx-echo', 'fx-delay', 'fx-reset',
 ]
 
 const SLOT_TARGETS: Readonly<Record<AirHandSlot, ReadonlySet<AirTargetId>>> = {
-  left: new Set(['cue-a', 'play-a', 'volume', 'fx-phaser', 'fx-flanger', 'fx-echo', 'fx-delay']),
-  right: new Set(['cue-b', 'play-b', 'filter', 'fx-phaser', 'fx-flanger', 'fx-echo', 'fx-delay']),
+  left: new Set(['cue-a', 'play-a', 'volume', 'fx-phaser', 'fx-flanger', 'fx-echo', 'fx-delay', 'fx-reset']),
+  right: new Set(['cue-b', 'play-b', 'filter', 'fx-phaser', 'fx-flanger', 'fx-echo', 'fx-delay', 'fx-reset']),
 }
 
 export type AirDwellState = {

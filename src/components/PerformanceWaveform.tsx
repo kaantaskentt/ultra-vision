@@ -54,63 +54,79 @@ function drawWaveform(
 
   const cssWidth = width / ratio
   const cssHeight = height / ratio
-  const centerY = cssHeight / 2
   const colors = COLORS[deckId]
   const overview = deck.overview.length ? deck.overview : deck.waveform.map((value) => value / 100)
+
+  const progress = deck.duration > 0 ? Math.min(1, deck.currentTime / deck.duration) : 0
+  const hasBeatView = Boolean(deck.bpm && deck.beats.length)
+  const detailHeight = cssHeight - 10
+  const overviewHeight = hasBeatView ? 10 : cssHeight
+  const overviewTop = cssHeight - overviewHeight
+  const drawPeaks = (start: number, end: number, top: number, laneHeight: number) => {
+    if (!overview.length || deck.duration <= 0) return
+    const binTime = deck.duration / overview.length
+    const first = Math.max(0, Math.floor(start / binTime))
+    const last = Math.min(overview.length, Math.ceil(end / binTime))
+    const binWidth = binTime / (end - start) * cssWidth
+    const stride = Math.max(1, Math.ceil((last - first) / cssWidth))
+    for (let index = first; index < last; index += stride) {
+      const x = (index * binTime - start) / (end - start) * cssWidth
+      let amplitude = overview[index]
+      for (let bin = index + 1; bin < Math.min(last, index + stride); bin += 1) {
+        amplitude = Math.max(amplitude, overview[bin])
+      }
+      const peak = Math.max(1, amplitude * (laneHeight / 2 - 2))
+      context.fillStyle = index * binTime <= deck.currentTime ? colors.primary : colors.soft
+      context.fillRect(x, top + laneHeight / 2 - peak, Math.max(1, binWidth * stride * .88), peak * 2)
+    }
+  }
+  const marker = (time: number, start: number, end: number, top: number, laneHeight: number, color: string) => {
+    if (end <= start || time < start || time > end) return
+    context.fillStyle = color
+    const x = (time - start) / (end - start) * cssWidth
+    context.fillRect(Math.min(cssWidth - 1, x), top, 1.5, laneHeight)
+  }
+
+  if (hasBeatView && deck.bpm) {
+    const beatDuration = 60 / deck.bpm
+    const span = beatDuration * 12
+    const start = deck.currentTime - span / 2
+    const end = start + span
+    const waveTop = 10
+    if (deck.beatLoop) {
+      const from = Math.max(start, deck.beatLoop.start)
+      const to = Math.min(end, deck.beatLoop.end)
+      if (to > from) {
+        context.fillStyle = '#68bddd35'
+        context.fillRect((from - start) / span * cssWidth, 0, (to - from) / span * cssWidth, detailHeight)
+      }
+    }
+    if (deck.overview.length) drawPeaks(start, end, waveTop, detailHeight - waveTop)
+    context.font = '9px monospace'
+    for (const beat of deck.beats) {
+      if (beat.timeSeconds < start) continue
+      if (beat.timeSeconds > end) break
+      marker(beat.timeSeconds, start, end, waveTop, detailHeight - waveTop,
+        beat.isEstimatedBarStart ? '#a7c6deaa' : '#a7c6de50')
+      if (beat.isEstimatedBarStart && typeof context.fillText === 'function') {
+        context.fillStyle = '#bbcee0'
+        context.fillText(String(beat.bar), (beat.timeSeconds - start) / span * cssWidth + 3, 9)
+      }
+    }
+    if (deck.cuePoint !== null) marker(deck.cuePoint, start, end, waveTop, detailHeight - waveTop, '#ffe5a4')
+    marker(deck.currentTime, start, end, 0, detailHeight, '#f7fbff')
+    context.fillStyle = '#48647b'
+    context.fillRect(0, overviewTop, cssWidth, 1)
+  }
 
   if (deck.beatLoop && deck.duration > 0) {
     const { start, end } = deck.beatLoop
     context.fillStyle = '#68bddd35'
-    context.fillRect(start / deck.duration * cssWidth, 0, (end - start) / deck.duration * cssWidth, cssHeight)
+    context.fillRect(start / deck.duration * cssWidth, overviewTop, (end - start) / deck.duration * cssWidth, overviewHeight)
   }
-  context.strokeStyle = 'rgba(158, 179, 207, 0.12)'
-  context.lineWidth = 1
-  for (let line = 1; line < 4; line += 1) {
-    const y = (cssHeight * line) / 4
-    context.beginPath()
-    context.moveTo(0, y)
-    context.lineTo(cssWidth, y)
-    context.stroke()
-  }
-
-  if (deck.duration > 0 && deck.beats.length) {
-    for (const beat of deck.beats) {
-      const x = (beat.timeSeconds / deck.duration) * cssWidth
-      context.strokeStyle = beat.isEstimatedBarStart
-        ? 'rgba(228, 238, 255, 0.34)'
-        : 'rgba(228, 238, 255, 0.12)'
-      context.lineWidth = beat.isEstimatedBarStart ? 1.2 : 0.7
-      context.beginPath()
-      context.moveTo(x, 0)
-      context.lineTo(x, cssHeight)
-      context.stroke()
-    }
-  }
-
-  const progress = deck.duration > 0 ? Math.min(1, deck.currentTime / deck.duration) : 0
-  const barWidth = Math.max(1, cssWidth / Math.max(overview.length, 1))
-  overview.forEach((amplitude, index) => {
-    const x = (index / Math.max(overview.length, 1)) * cssWidth
-    const heightValue = Math.max(2, amplitude * (centerY - 7))
-    context.fillStyle = index / Math.max(overview.length - 1, 1) <= progress
-      ? colors.primary
-      : colors.soft
-    context.fillRect(x, centerY - heightValue, Math.max(1, barWidth * 0.72), heightValue * 2)
-  })
-
-  if (deck.cuePoint !== null && deck.duration > 0) {
-    context.fillStyle = '#ffe5a4'
-    context.fillRect(deck.cuePoint / deck.duration * cssWidth, 0, 2, cssHeight)
-  }
-  const playheadX = progress * cssWidth
-  context.strokeStyle = '#f7fbff'
-  context.shadowColor = colors.primary
-  context.shadowBlur = 9
-  context.lineWidth = 1.5
-  context.beginPath()
-  context.moveTo(playheadX, 0)
-  context.lineTo(playheadX, cssHeight)
-  context.stroke()
+  drawPeaks(0, deck.duration, overviewTop, overviewHeight)
+  if (deck.cuePoint !== null) marker(deck.cuePoint, 0, deck.duration, overviewTop, overviewHeight, '#ffe5a4')
+  marker(progress * deck.duration, 0, deck.duration, overviewTop, overviewHeight, '#f7fbff')
   context.restore()
 }
 
@@ -179,6 +195,7 @@ export function PerformanceWaveform({ deckId, deck, onSeek, onSetCue, onToggleLo
           </span>
         </div>
         <div className="uv-waveform-signal">
+          <span title="Channel volume">Vol {deck.volume}%</span>
           <meter aria-label={`${label} post-fader signal`} min={0} max={100} value={deck.audioLevel} />
           <time>{formatTime(deck.currentTime)} / {formatTime(deck.duration)}</time>
         </div>
@@ -194,7 +211,7 @@ export function PerformanceWaveform({ deckId, deck, onSeek, onSetCue, onToggleLo
           </button>
         </div>
       </div>
-      <div className="uv-waveform-canvas">
+      <div className="uv-waveform-canvas" data-beat-view={Boolean(deck.bpm && grid.beats.length)}>
         <canvas ref={canvasRef} aria-hidden="true" />
         <input
           className="uv-waveform-seek"
