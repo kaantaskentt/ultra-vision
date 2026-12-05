@@ -25,6 +25,29 @@
 .uv-demo-welcome { border-color: #547d9b; background: linear-gradient(135deg, #16324bdb, #081322e8); box-shadow: 0 1px 0 #bbdefa25 inset; }
 .uv-demo-welcome strong { font-size: 28px; letter-spacing: -.03em; }
 .uv-demo-welcome > svg { color: #90d6f6; }
+.flow-camera .uv-booth-idle { background: radial-gradient(ellipse at 70% 45%, #29345e 0%, #0b1424 52%, #060d18 100%); }
+.flow-camera .uv-turntables { opacity: .18; }
+.uv-gesture-art {
+  position: absolute;
+  z-index: 1;
+  height: 120%;
+  width: auto;
+  right: 12%;
+  top: -10%;
+  object-fit: contain;
+  filter: drop-shadow(0 0 24px #76a5fc38);
+  animation: uv-hand-arrive 850ms cubic-bezier(.2,.8,.2,1) both, uv-hand-float 7s ease-in-out 850ms infinite alternate;
+  pointer-events: none;
+}
+.flow-camera .uv-demo-welcome { left: 30%; }
+.flow-camera:has(.uv-camera-actions button:active) .uv-gesture-art { transform: translateY(-8px) rotate(-3deg) scale(1.04); }
+@keyframes uv-hand-arrive { from { opacity: 0; transform: translate(36px, 24px) rotate(8deg) scale(.9); } to { opacity: 1; transform: translate(0, 0) rotate(0) scale(1); } }
+@keyframes uv-hand-float { from { transform: translateY(0) rotate(-2deg); } to { transform: translateY(-12px) rotate(2deg); } }
+@media (max-width: 600px) {
+  .uv-gesture-art { right: -8%; height: 100%; top: 0; opacity: .65; }
+  .flow-camera .uv-demo-welcome { left: 50%; }
+}
+@media (prefers-reduced-motion: reduce) { .uv-gesture-art { animation: none; } }
 .uv-camera-actions .button.primary { order: -1; background: linear-gradient(100deg, #5277e7, #86cde7); color: #051426; font-weight: 800; }
 .uv-camera-actions { gap: 9px; }
 .uv-camera-actions > span { color: #aabbd0; }
