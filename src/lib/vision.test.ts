@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   analyzePixels,
   clamp,
+  countRaisedFingers,
   createEmptyAnalysis,
   rgbToHex,
   rgbToHsv,
@@ -108,6 +109,24 @@ describe('vision utilities', () => {
     expect(selectPrimaryHand([], previous)).toBeNull()
     expect(selectPrimaryHand([hand('Left', 0.21, 0.4)], previous)).toBeNull()
     expect(selectPrimaryHand([hand('Right', 0.8, 0.9)], previous)).toBeNull()
+  })
+
+  it.each([1, -1])('counts a tucked thumb as four and a spread thumb as five (mirror %i)', (mirror) => {
+    const point = (x: number, y: number) => ({ x: 0.5 + mirror * x, y, z: 0, visibility: 1 })
+    const hand = Array.from({ length: 21 }, () => point(0, 0.85))
+    for (const [finger, base] of [5, 9, 13, 17].entries()) {
+      const x = 0.12 - finger * 0.08
+      hand[base] = point(x, 0.55)
+      hand[base + 1] = point(x, 0.40)
+      hand[base + 3] = point(x, 0.22)
+    }
+    hand[2] = point(0.18, 0.76)
+    hand[3] = point(0.14, 0.65)
+    hand[4] = point(0.09, 0.53)
+    expect(countRaisedFingers(hand)).toMatchObject({ count: 4, raised: { thumb: false } })
+    hand[3] = point(0.25, 0.67)
+    hand[4] = point(0.32, 0.58)
+    expect(countRaisedFingers(hand)).toMatchObject({ count: 5, raised: { thumb: true } })
   })
 
   it('keeps palm motion and fingertip pointing in the same mirrored display space', () => {
