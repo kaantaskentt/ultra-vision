@@ -67,11 +67,14 @@
 .uv-camera-actions { gap: 9px; }
 .uv-camera-actions > span { color: #aabbd0; }
 .flow-camera .uv-camera-shell {
-  width: min(960px, 100%);
-  transition: width 520ms cubic-bezier(.2, .75, .25, 1), height 520ms cubic-bezier(.2, .75, .25, 1);
+  width: calc(100% - 16px);
+  max-width: 960px;
+  transition: width 520ms cubic-bezier(.2, .75, .25, 1), max-width 520ms cubic-bezier(.2, .75, .25, 1), height 520ms cubic-bezier(.2, .75, .25, 1);
 }
 .flow-camera .uv-camera-shell[data-camera-entry] {
-  width: min(1160px, 100%);
+  width: 100%;
+  max-width: 1160px;
+  max-height: none;
   height: clamp(320px, 54vh, 460px);
 }
 .flow-camera .uv-camera-shell .camera-stage {
@@ -107,7 +110,6 @@
   to { opacity: 1; transform: translateY(0); }
 }
 @media (max-width: 600px) {
-  .flow-camera .uv-camera-shell { width: calc(100% - 16px); }
   .flow-camera .uv-camera-shell[data-camera-entry] { height: clamp(280px, 42vh, 342px); }
 }
 .uv-hand-check {
