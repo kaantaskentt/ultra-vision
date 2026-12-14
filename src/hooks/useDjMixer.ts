@@ -132,6 +132,8 @@ type ActiveAirMixRun = {
   fadeDurationMs: number
   generation: number
   sourceId: DeckId
+  originalPosition: number
+  fading?: boolean
   startedTarget: boolean
   targetId: DeckId
   targetOriginalCurrentTime: number
@@ -435,7 +437,7 @@ function waitForMediaReady(
   })
 }
 
-export function useDjMixer() {
+export function useDjMixer(studio = false) {
   const [decks, setDecks] = useState<Record<DeckId, DeckState>>({
     a: initialDeckState(),
     b: initialDeckState(),
@@ -477,6 +479,11 @@ export function useDjMixer() {
   const deckLoopsRef = useRef<Partial<Record<DeckId, ReturnType<typeof createDeckLoop>>>>({})
   const loopRequestRef = useRef({ a: 0, b: 0 })
   const audioContextRef = useRef<AudioContext | null>(null)
+  const monitorRef = useRef<GainNode | null>(null)
+  const setPreviewSolo = useCallback((solo: boolean) => {
+    const monitor = monitorRef.current
+    if (monitor) monitor.gain.setTargetAtTime(solo ? 0 : 1, monitor.context.currentTime, 0.012)
+  }, [])
   const masterNodeRef = useRef<DynamicsCompressorNode | null>(null)
   const masterCaptureReleasesRef = useRef(new Set<() => void>())
   const captureGenerationRef = useRef(0)
@@ -822,7 +829,13 @@ export function useDjMixer() {
         master.ratio.value = 10
         master.attack.value = 0.003
         master.release.value = 0.18
-        master.connect(context.destination)
+        // Solo previews at the speakers only. Capture always taps the original master.
+        if (studio) {
+          const monitor = context.createGain()
+          master.connect(monitor)
+          monitor.connect(context.destination)
+          monitorRef.current = monitor
+        } else master.connect(context.destination)
         masterNodeRef.current = master
       }
       if (!nodesRef.current[id]) {
@@ -860,7 +873,7 @@ export function useDjMixer() {
       }
       if (context.state === 'suspended') await context.resume()
     },
-    [],
+    [studio],
   )
 
   const patchEffect = useCallback((id: DeckId, patch: Partial<typeof effects.a>) => {
@@ -1545,6 +1558,13 @@ export function useDjMixer() {
     [applyDeckTempo, patchDeck],
   )
 
+  const restoreTempo = useCallback((id: DeckId) => {
+    if (airMixRunRef.current || bpmSyncRef.current || deckLoopsRef.current[id]) return
+    applyDeckTempo(id, 0)
+    patchDeck(id, { loopMessage: null })
+    setBpmSyncMessage(deckLabel(id) + ' is back at its original tempo.')
+  }, [applyDeckTempo, patchDeck])
+
   const setCrossfader = useCallback(
     (value: number) => {
       const next = Math.round(clamp(value, -100, 100))
@@ -1563,7 +1583,7 @@ export function useDjMixer() {
       if (run) {
         if (run.timeout !== null) clearTimeout(run.timeout)
         if (run.animationFrame !== null) cancelAnimationFrame(run.animationFrame)
-        setCrossfader(sourceOnlyCrossfader(run.sourceId))
+        setCrossfader(run.originalPosition)
         applyDeckTempo(run.targetId, run.targetOriginalTempo)
         const targetAudio = audioElementsRef.current[run.targetId]
         if (run.startedTarget && targetAudio) {
@@ -1682,7 +1702,11 @@ export function useDjMixer() {
       return false
     }
 
+    const sourcePosition = studio && !targetAudio.paused
+      ? crossfaderRef.current
+      : sourceOnlyCrossfader(plan.sourceId)
     const run: ActiveAirMixRun = {
+      originalPosition: studio ? crossfaderRef.current : sourcePosition,
       animationFrame: null,
       fadeDurationMs: plan.fadeDurationMs,
       generation,
@@ -1719,7 +1743,7 @@ export function useDjMixer() {
     try {
       await ensureDeckGraph(plan.targetId)
       if (airMixGenerationRef.current !== generation) return false
-      setCrossfader(sourceOnlyCrossfader(plan.sourceId))
+      setCrossfader(sourcePosition)
       if (plan.targetTempoPercent !== null) {
         applyDeckTempo(plan.targetId, plan.targetTempoPercent)
       }
@@ -1769,10 +1793,11 @@ export function useDjMixer() {
       if (!context || !gainA || !gainB) return failRun(new Error('The mixer audio graph is unavailable.'))
       const audioStartedAt = context.currentTime
       try {
-        scheduleEqualPowerFade(gainA, gainB, plan.sourceId, audioStartedAt, run.fadeDurationMs / 1000)
+        scheduleEqualPowerFade(gainA, gainB, plan.sourceId, audioStartedAt, run.fadeDurationMs / 1000, sourcePosition)
       } catch (error) {
         return failRun(error)
       }
+      run.fading = true
       let lastPublishedProgress = -1
       let lastPublishedAt = -Infinity
       setAirMix({
@@ -1790,7 +1815,6 @@ export function useDjMixer() {
         if (airMixGenerationRef.current !== generation || airMixRunRef.current !== run) return
         const progress = clamp((context.currentTime - audioStartedAt) * 1000 / run.fadeDurationMs, 0, 1)
         const eased = progress * progress * (3 - 2 * progress)
-        const sourcePosition = sourceOnlyCrossfader(plan.sourceId)
         const targetPosition = sourceOnlyCrossfader(plan.targetId)
         const nextCrossfader = Math.round(sourcePosition + (targetPosition - sourcePosition) * eased)
         crossfaderRef.current = nextCrossfader
@@ -1821,6 +1845,9 @@ export function useDjMixer() {
           scheduledAt: null,
           startDelayMs: 0,
         })
+        if (studio) setBpmSyncMessage(plan.targetTempoPercent === null
+          ? 'Blend complete · tracks kept their current tempos.'
+          : 'Blend complete · the incoming deck keeps the matched tempo.')
         setGestureStatus(`Air Mix complete · ${deckLabel(plan.targetId)} is live`)
       }
       run.animationFrame = requestAnimationFrame(tick)
@@ -1882,11 +1909,23 @@ export function useDjMixer() {
     patchDeck,
     releaseBpmSync,
     setCrossfader,
+    studio,
   ])
 
   const claimManualControl = useCallback(
     (control: DjControl, deck: DeckId = activeDeck) => {
-      cancelAirMixRef.current()
+      const run = airMixRunRef.current
+      if (studio && run?.fading && control === 'crossfader') {
+        // Take the mix at its current position. Keep both playheads and tempos.
+        airMixGenerationRef.current += 1
+        if (run.animationFrame !== null) cancelAnimationFrame(run.animationFrame)
+        airMixRunRef.current = null
+        setCrossfader(crossfaderRef.current)
+        setAirMix(INITIAL_AIR_MIX_STATE)
+        setBpmSyncMessage('Manual blend · both decks keep their current tempos.')
+      } else if (!studio || control === 'crossfader') {
+        cancelAirMixRef.current()
+      }
       const label = control === 'volume' ? 'level' : control
       const message = control === 'crossfader'
           ? 'Crossfader under manual control'
@@ -1909,7 +1948,7 @@ export function useDjMixer() {
       }
       setGestureStatus(message)
     },
-    [activeDeck, cancelHandFilterRelease, disarmGesture],
+    [activeDeck, cancelHandFilterRelease, disarmGesture, setCrossfader, studio],
   )
 
   const toggleBpmSync = useCallback(() => {
@@ -2760,6 +2799,7 @@ export function useDjMixer() {
       for (const id of DECK_IDS) effectRacks[id]?.dispose()
       const context = audioContextRef.current
       if (context && context.state !== 'closed') void context.close()
+      monitorRef.current = null
       masterNodeRef.current = null
     }
   }, [stopMeter])
@@ -2790,6 +2830,7 @@ export function useDjMixer() {
     bpmSyncMaster: bpmSync?.masterId ?? null,
     bpmSyncTarget: bpmSync?.targetId ?? null,
     createMasterCapture,
+    setPreviewSolo,
     unlockAudio,
     getPlaybackTime,
     setAudioElement,
@@ -2811,6 +2852,7 @@ export function useDjMixer() {
     setCrossfader,
     claimManualControl,
     toggleBpmSync,
+    restoreTempo,
     alignBeats,
     tapTempo,
     selectControl,

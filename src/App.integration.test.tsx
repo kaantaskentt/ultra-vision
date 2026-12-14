@@ -140,7 +140,7 @@ class FakeAudioContext {
   }
 
   createGain() {
-    return { gain: audioParam(), connect: vi.fn() } as unknown as GainNode
+    return { context: this, gain: audioParam(), connect: vi.fn() } as unknown as GainNode
   }
 
   createMediaStreamDestination() {
@@ -349,6 +349,78 @@ describe('Ultra Vision camera-first DJ flow', () => {
     container.remove()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it('plays the isolated Casa desk, edits cues and previews separate local takes', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    Object.defineProperties(HTMLDialogElement.prototype, {
+      showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true } },
+      close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; this.dispatchEvent(new Event('close')) } },
+    })
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    const label = (name: string) => container.querySelector<HTMLElement>('[aria-label="' + name + '"]')!
+    const press = async (name: string) => {
+      await act(async () => {
+        click(label(name) ?? buttonByName(container, name))
+        await flushPromises()
+      })
+    }
+    const previous = location.href
+    try {
+      history.replaceState(null, '', '/fixed-demo')
+      await act(async () => {
+        root.render(<App key="casa" />)
+        await flushPromises()
+      })
+      await act(async () => { await vi.dynamicImportSettled() })
+      await press('Enter studio')
+      await act(async () => { animationQueue.shift()?.(16); await flushPromises() })
+      await press('Skip entrance')
+      expect(getUserMedia).not.toHaveBeenCalled()
+      for (const audio of container.querySelectorAll('audio')) {
+        Object.defineProperty(audio, 'duration', { configurable: true, value: 60 })
+        await act(async () => { audio.dispatchEvent(new Event('loadedmetadata')) })
+      }
+      await press('Play demo')
+      expect(label('Pause Deck A')).toBeTruthy()
+      await press('Control Deck B')
+      expect(label('Control Deck B').getAttribute('aria-pressed')).toBe('true')
+      await press('Select Deck A for hand control')
+      await press('Play Deck B')
+      await press('Pause Deck B')
+      await press('Cue Deck B')
+      await press('Mix tools')
+      expect(container.querySelectorAll('.uv-waveform')).toHaveLength(2)
+      await press('Set cue for Deck A')
+      await press('Deck A tap BPM')
+      await press('Deck B clear effect')
+      await press('Swap hands')
+      await press('BPM sync')
+      await press('Align beats')
+      await press('Close mix tools')
+      await press('Studio help')
+      await press('Close help')
+      await press('Record mix')
+      const recorder = FakeMediaRecorder.instances.at(-1)!
+      recorder.emitData(new Blob(['mix one'], { type: 'audio/webm' }))
+      await press('Stop recording')
+      await act(async () => { recorder.emitStop(); await flushPromises() })
+      expect(container.querySelector('dialog a[download]')).toBeTruthy()
+      const preview = container.querySelector<HTMLAudioElement>('dialog audio')!
+      await act(async () => { await preview.play(); preview.pause() })
+      await press('Keep for this tab')
+      await press('Saved takes')
+      await press('Take 1')
+      await press('Discard')
+      expect(label('Saved takes')).toBeNull()
+      await press('Pause all')
+      await press('Replay entrance')
+      expect(container.querySelector('h1')?.textContent).toBe('Casa')
+    } finally {
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
+      history.replaceState(null, '', previous)
+    }
   })
 
   async function loadDemoSet() {

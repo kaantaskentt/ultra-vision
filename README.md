@@ -42,6 +42,16 @@ No account, API key, database, backend, or personal audio files are required for
 
 Close your hand to lock volume; Filter instead returns to its neutral midpoint after release. A newly detected hand grabs the current value without moving it, then responds only to intentional movement. Pointing and continuous open-palm control are kept separate so aiming at a button cannot accidentally change the sound.
 
+## Casa local studio prototype
+
+Run `npm run dev` and open `/fixed-demo` (also available at `/studio`) at the printed local address. Choose **Enter studio** for the short walk-in, then **Play demo** or **Load** on either deck. Sound and camera are opt-in. The original DJ Room remains at `/`. Switching back via the DJ Room link leaves the studio session.
+
+Casa combines a generated room backdrop and oak texture with a perspective CSS chassis, Three.js jog wheels, knobs and crossfader, live Web Audio meters, seekable waveforms, effect pads and manual controls. The room has a fixed viewpoint after entry. Native controls remain available if WebGL 2 is unavailable. Select **Start camera** on the monitor between the speakers to see your mirrored video there. Only hand landmarks drive the controls. The existing MediaPipe hand model downloads on first use. Tap a platter to select a deck, open your right palm and rotate your wrist for the filter, or move your left palm vertically for volume. Close your hands to release. **Swap hands** reverses the mapping. Drag dials or use arrow keys, and double-click or press Enter to reset one. Reduced motion skips the entrance and platter rotation.
+
+In this local demo, slide a platter sideways to seek four beats per platter width. **Blend** moves to the other deck. The bundled demos use their authored bar timing. Local tracks use a timed fade with tempo matching when the grid is reliable. Move the crossfader during a fade to keep both tracks playing or cancel to restore the starting mix. Release your palms after a blend to transfer hand control. Turn this off in **Mix tools**, where you can also change hand response, set cues, match BPM, restore original tempo, align beats, adjust FX depth and toggle four-beat loops. Loops require original speed, files up to 32 MiB and tracks up to four minutes.
+
+**Record** captures master audio only. Each take lasts up to three minutes. Preview temporarily mutes the live decks at the speakers. Save up to three takes in the tab, download them or share them on compatible browsers. Leaving or reloading the tab clears them.
+
 ## What it can do
 
 - **Instant demo set** — one click loads and plays two bundled, original, sample-free tracks. Vision and music-creation tools load only when opened.

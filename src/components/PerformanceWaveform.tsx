@@ -54,7 +54,9 @@ function drawWaveform(
 
   const cssWidth = width / ratio
   const cssHeight = height / ratio
-  const colors = COLORS[deckId]
+  const colors = deckId === 'b' && canvas.closest('.cs-tools')
+    ? { primary: '#ffbd65', soft: 'rgba(255, 189, 101, 0.24)' }
+    : COLORS[deckId]
   const overview = deck.overview.length ? deck.overview : deck.waveform.map((value) => value / 100)
 
   const progress = deck.duration > 0 ? Math.min(1, deck.currentTime / deck.duration) : 0

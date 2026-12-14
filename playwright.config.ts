@@ -22,6 +22,7 @@ export default defineConfig({
     '**/camera-lifecycle.spec.ts',
     '**/first-mix-mobile.spec.ts',
     '**/open-palm-gesture.spec.ts',
+    '**/studio.spec.ts',
     '**/accessibility.spec.ts',
     '**/performance-polish.spec.ts',
   ],
@@ -58,7 +59,7 @@ export default defineConfig({
     },
     {
       name: 'chromium-open-palm',
-      testMatch: '**/open-palm-gesture.spec.ts',
+      testMatch: ['**/open-palm-gesture.spec.ts', '**/studio.spec.ts'],
       use: {
         ...devices['Desktop Chrome'],
         permissions: ['camera'],

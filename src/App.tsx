@@ -12,6 +12,7 @@ import { useVisionRuntime } from './hooks/useVisionRuntime'
 import type { HandSummary, TargetColor } from './lib/vision'
 import type { LocalCrateTrack } from './lib/localCrate'
 import { DjRoomScreen } from './screens/DjRoomScreen'
+const CasaStudio = lazy(() => import('./studio/CasaStudio'))
 const VisionScreen = lazy(() => import('./screens/VisionScreen').then((module) => ({ default: module.VisionScreen })))
 
 const ignorePrimaryGestureFrame = () => undefined
@@ -21,7 +22,8 @@ function App() {
   const [djNavigationLocked, setDjNavigationLocked] = useState(false)
   const [targetColor, setTargetColor] = useState<TargetColor>('purple')
   const [localCrate, setLocalCrate] = useState<LocalCrateTrack[]>([])
-  const mixer = useDjMixer()
+  const studio = ['/studio', '/fixed-demo'].includes(window.location.pathname.replace(/\/$/, ''))
+  const mixer = useDjMixer(studio)
   const replay = useLocalReplay({ createMasterCapture: mixer.createMasterCapture })
   const {
     cancelDemoMix,
@@ -75,6 +77,18 @@ function App() {
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
   }, [screen])
+
+  if (studio) {
+    return (
+      <>
+        <audio ref={setDeckAAudioElement} preload="metadata" />
+        <audio ref={setDeckBAudioElement} preload="metadata" />
+        <Suspense fallback={<output>Opening Casa…</output>}>
+          <CasaStudio replay={replay} mixer={mixer} vision={vision} />
+        </Suspense>
+      </>
+    )
+  }
 
   return (
     <div className="app">

@@ -1,0 +1,106 @@
+/** @vitest-environment jsdom */
+import { afterEach, expect, it, vi } from 'vitest'
+import type { PerspectiveCamera, Scene } from 'three'
+import type { Mixer } from './Console'
+import { buildHardware } from './hardware'
+
+const { render, dispose } = vi.hoisted(() => ({ render: vi.fn(), dispose: vi.fn() }))
+vi.mock('three', async importOriginal => ({
+  ...await importOriginal<typeof import('three')>(),
+  WebGLRenderer: class {
+    render = render
+    dispose = dispose
+    setPixelRatio() {}
+    setSize() {}
+  },
+}))
+
+afterEach(() => {
+  document.body.replaceChildren()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  vi.clearAllMocks()
+})
+
+function setup() {
+  const gradient = { addColorStop: vi.fn() }
+  const ctx = {
+    translate: vi.fn(), beginPath: vi.fn(), arc: vi.fn(), stroke: vi.fn(), fill: vi.fn(),
+    fillRect: vi.fn(), rotate: vi.fn(), fillText: vi.fn(), createConicGradient: () => gradient,
+  }
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  vi.stubGlobal('DOMMatrix', class {
+    m22 = Math.SQRT1_2
+    m23 = Math.SQRT1_2
+    m33 = Math.SQRT1_2
+    m34 = -Math.SQRT1_2 / 1620
+  })
+  const motion = Object.assign(new EventTarget(), { matches: false })
+  vi.stubGlobal('matchMedia', () => motion)
+  let pending: FrameRequestCallback | undefined
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { pending = callback; return 1 })
+  vi.stubGlobal('cancelAnimationFrame', () => { pending = undefined })
+  function tick(now: number) {
+    const callback = pending
+    pending = undefined
+    callback?.(now)
+  }
+  document.body.innerHTML = `<div class="cs-table"><div class="cs-unit">
+    <div class="cs-a"><button class="cs-jog"></button></div>
+    <div class="cs-b"><button class="cs-jog"></button></div>
+    ${['a','b'].map(id => `<div class="cs-channel cs-${id}">
+      <div class="cs-knob"><div class="cs-dial"></div></div>
+      <div class="cs-knob"><div class="cs-dial"></div></div>
+    </div>`).join('')}
+    <label class="cs-fader"><input></label>
+  </div></div><canvas></canvas>`
+  const canvas = document.querySelector('canvas')!
+  Object.defineProperties(canvas, { clientWidth: { value: 1280 }, clientHeight: { value: 1080 } })
+  Object.defineProperty(document.querySelector('input'), 'offsetWidth', { value: 230 })
+  const context = { isContextLost: vi.fn(() => false) }
+  const hardware = buildHardware(canvas, context as unknown as WebGL2RenderingContext)
+  const idle = { playing: false, tempo: 0, bpm: null, filter: 50, volume: 82 }
+  const mixer = { getPlaybackTime: (id: string) => id === 'a' ? 0.5 : 0, crossfader: 0, decks: { a: { ...idle, playing: true, bpm: 120 }, b: idle } } as Mixer
+  return { hardware, mixer, tick, context, motion, canvas, ctx }
+}
+
+it('projects a matched camera and moves only the playing rotor, selected dial and fader', () => {
+  const { hardware, mixer, tick, motion, ctx } = setup()
+  hardware.update(mixer, true)
+  tick(50)
+  const [scene, camera] = render.mock.calls[0] as [Scene, PerspectiveCamera]
+  expect(camera.position.z).toBeCloseTo(1620)
+  expect(scene.getObjectByName('a-rotor')!.rotation.z).toBeCloseTo(-Math.PI / 2)
+  expect(scene.getObjectByName('b-rotor')!.rotation.z).toBeCloseTo(0)
+  const next = { ...mixer, crossfader: 70, decks: { ...mixer.decks, a: { ...mixer.decks.a, filter: 100 } } }
+  hardware.update(next, false)
+  tick(100)
+  const angle = () => scene.getObjectByName('a-filter')!.rotation.z
+  expect(angle()).toBeLessThan(0)
+  expect(angle()).toBeGreaterThan(-Math.PI * 0.75)
+  expect(scene.getObjectByName('b-filter')!.rotation.z).toBeCloseTo(0)
+  expect(scene.getObjectByName('crossfader')!.position.x).toBe(70)
+  motion.matches = true
+  tick(150)
+  expect(angle()).toBeCloseTo(-Math.PI * 0.75)
+  expect(ctx.fillText).toHaveBeenCalledTimes(4)
+  hardware.dispose()
+  tick(200)
+  expect(render).toHaveBeenCalledTimes(3)
+  expect(dispose).toHaveBeenCalledOnce()
+})
+
+it('pauses on context loss and redraws on recovery', () => {
+  const { hardware, mixer, context, canvas, tick } = setup()
+  context.isContextLost.mockReturnValue(true)
+  hardware.update(mixer, false)
+  tick(50)
+  expect(render).not.toHaveBeenCalled()
+  context.isContextLost.mockReturnValue(false)
+  canvas.dispatchEvent(new Event('webglcontextrestored'))
+  tick(100)
+  expect(canvas.dataset.ready).toBe('true')
+  expect(render).toHaveBeenCalledOnce()
+  hardware.dispose()
+})

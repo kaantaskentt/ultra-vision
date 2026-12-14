@@ -18,11 +18,13 @@ function closeDialog(dialog: HTMLDialogElement | null) {
   else dialog.removeAttribute('open')
 }
 
-export default function ReplaySheet({ artifact, duration, onClose, onDiscard }: {
+export default function ReplaySheet({ artifact, duration, onClose, onDiscard, onPreview, children }: {
   artifact: LocalReplayArtifact
   duration: string
   onClose: () => void
   onDiscard: () => void
+  onPreview?: (solo: boolean) => void
+  children?: React.ReactNode
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const shareData = useMemo(() => shareableMix(artifact), [artifact])
@@ -36,6 +38,8 @@ export default function ReplaySheet({ artifact, duration, onClose, onDiscard }: 
     else dialog.setAttribute('open', '')
     return () => closeDialog(dialog)
   }, [])
+
+  useEffect(() => () => onPreview?.(false), [onPreview])
 
   function dismiss(action: () => void) {
     closeDialog(dialogRef.current)
@@ -67,7 +71,9 @@ export default function ReplaySheet({ artifact, duration, onClose, onDiscard }: 
         <strong>{duration}</strong>
       </header>
       <p>Audio only. Save a copy before closing this tab.</p>
-      <audio controls src={artifact.url} preload="metadata">Your browser cannot preview this audio file.</audio>
+      {children}
+      <audio controls onPlay={() => onPreview?.(true)} onPause={() => onPreview?.(false)}
+        onEnded={() => onPreview?.(false)} onError={() => onPreview?.(false)} src={artifact.url} preload="metadata">Your browser cannot preview this audio file.</audio>
       <div className="uv-replay-primary">
         {shareData && <button type="button" onClick={() => void share()} disabled={sharing}>
           {sharing ? 'Opening share sheet…' : 'Share mix'}

@@ -56,3 +56,13 @@ it('supports the return transition without inverting the source', () => {
   expect(a.setValueCurveAtTime.mock.calls[0][0][0]).toBeCloseTo(0)
   expect(b.setValueCurveAtTime.mock.calls[0][0][0]).toBe(1)
 })
+
+it('continues a manual blend without dropping the audible second channel', () => {
+  const a = { cancelScheduledValues: vi.fn(), setValueCurveAtTime: vi.fn() }
+  const b = { cancelScheduledValues: vi.fn(), setValueCurveAtTime: vi.fn() }
+  scheduleEqualPowerFade(a as unknown as AudioParam, b as unknown as AudioParam, 'b', 10, 3, 25)
+  const start = equalPowerCrossfade(25)
+  expect(a.setValueCurveAtTime.mock.calls[0][0][0]).toBeCloseTo(start.a)
+  expect(b.setValueCurveAtTime.mock.calls[0][0][0]).toBeCloseTo(start.b)
+  expect(a.setValueCurveAtTime.mock.calls[0][0].at(-1)).toEqual(1)
+})

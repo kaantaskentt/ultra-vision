@@ -1,0 +1,478 @@
+.casa {
+  --ivory: #fff6df;
+  --glass: #21180fda;
+  --metal: linear-gradient(120deg,#53504c,#252424 34%,#161518 70%,#322e2b);
+  --wood: url('./oak.webp') center / cover;
+  --move: 2.3s cubic-bezier(.42,0,.21,1);
+  --fit: 1;
+  --wide: 1780;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #402816;
+  isolation: isolate;
+  color: var(--ivory);
+  font: 550 14px/1.3 system-ui, sans-serif;
+  user-select: none;
+}
+.casa :is(button,a) {
+  border: none;
+  text-decoration: none;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.casa button:disabled { opacity: .6; cursor: default }
+.casa :focus-visible, .cs-track:focus-within { outline: 3px solid #66eaff; outline-offset: 4px }
+.casa button:enabled:hover, .casa a:hover { filter: brightness(1.22) }
+.casa button:enabled:active { filter: brightness(.85) }
+.cs-room {
+  position: absolute;
+  width: max(100vw,177.78dvh);
+  aspect-ratio: 16/9;
+  left: 50%;
+  top: 19%;
+  transform-origin: 51.65% 28%;
+  transform: translate(-51.65%,-28%) scale(1.86);
+  transition: transform var(--move),top var(--move),translate .4s ease-out;
+}
+.cs-room img { width: 100%; height: 100% }
+.cs-room i {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 18% 6% at 52% 36%,#ffb03899,transparent);
+  transition: opacity .09s linear;
+}
+.casa[data-phase=door] .cs-room { top: 28%; transform: translate(-50%,-28%) scale(1) }
+.cs-nav {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  inset: max(16px,env(safe-area-inset-top)) 22px auto;
+  gap: 9px;
+  pointer-events: none;
+}
+.cs-nav > *, .cs-guide, .cs-skip, .cs-help {
+  background: var(--glass) !important;
+  box-shadow: inset 0 0 0 1px #ffedd431,0 4px 14px #210d0026;
+  backdrop-filter: blur(16px);
+  border-radius: 28px;
+  pointer-events: auto;
+}
+.cs-nav > *, .casa .cs-skip { min-width: 42px; height: 42px }
+.cs-nav a, .cs-nav .cs-stop, .casa .cs-skip { padding: 0 17px }
+.cs-nav a { margin-right: auto }
+.cs-nav svg, .cs-guide svg { width: 18px; height: 18px }
+.cs-welcome {
+  position: absolute;
+  inset: auto 0 0;
+  text-align: center;
+  padding: 13vh 0 7vh;
+  background: linear-gradient(transparent,#2917049c);
+  pointer-events: none;
+}
+.cs-welcome h1 {
+  font: italic clamp(60px,9vh,110px)/1 Georgia,serif;
+  text-shadow: 0 4px 24px #2c0d00a6;
+  margin: 0 0 18px;
+  letter-spacing: -.06em;
+}
+.cs-welcome button {
+  border-radius: 36px; background: var(--ivory); color: #28190c;
+  padding: 16px 27px; gap: 28px; font-size: 16px; font-weight: 650;
+  box-shadow: 0 4px 28px #2b10043d;
+  pointer-events: auto;
+}
+.cs-mirror {
+  position: absolute;
+  top: 16%; left: 50%;
+  transform: translate(-50%,-50%);
+  width: min(50dvh,32vw);
+  aspect-ratio: 16/9;
+  background: #111;
+  border: 6px solid #24201c;
+  box-shadow: 0 0 0 2px #937254,0 16px 22px #391a067a;
+  border-radius: 16px;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity .3s;
+}
+.casa[data-phase=mixing] .cs-mirror { opacity: 1 }
+.cs-mirror .cs-camera {
+  position: absolute; inset: 0; width: 100%; flex-direction: column;
+  gap: clamp(5px,1dvh,12px);
+  background:
+    linear-gradient(135deg,#fff1d517,transparent 42%),
+    radial-gradient(ellipse at 45% 100%, #302c28, #131416 78%);
+  color: #fff6e5;
+}
+.cs-camera > svg { width: 5.6dvh; height: 5.6dvh; color: #ffdaa6; stroke-width: 1.4 }
+.cs-camera strong { font-size: clamp(13px,2.2dvh,20px); font-weight: 550 }
+.cs-camera b { display: flex; gap: 7px; align-items: center; padding: 9px 17px; background: var(--ivory); color: #261e16; border-radius: 40px; font-size: 13px }
+.cs-camera b svg { width: 16px; height: 16px }
+.casa .cs-camera:focus-visible { outline-offset: -5px }
+@media (max-width: 760px), (max-height: 540px) {
+  .cs-mirror .cs-camera { gap: 4px }
+  .cs-camera strong { font-size: 12px }
+  .cs-camera > svg { width: 21px; height: 21px }
+  .cs-camera b { padding: 5px 10px; font-size: 11px }
+  .cs-camera b svg { width: 13px; height: 13px }
+}
+@media (max-width: 355px), (max-height: 345px) {
+  .cs-camera > svg { display: none }
+}
+.cs-mirror video,.cs-mirror canvas {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+  transform: scaleX(-1);
+}
+.cs-mirror span { position: absolute; bottom: 5px; left: 7px; background: #15120dd9; padding: 4px 8px; border-radius: 6px; font-size: 12px }
+.cs-mirror i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #7bfeb4; margin-right: 3px }
+.cs-guide,.cs-skip {
+  position: absolute;
+  left: 50%; transform: translateX(-50%);
+  bottom: max(12px,env(safe-area-inset-bottom));
+  display: flex; align-items: center; justify-content: center;
+  gap: 14px; padding: 5px 16px 5px 5px;
+  white-space: nowrap; font-size: 13px;
+}
+.cs-guide button { padding: 8px 14px; color: #251d16; background: var(--ivory); border-radius: 20px; font-weight: 650 }
+.cs-guide .cs-tips { display: flex; align-items: center; gap: 7px }
+.cs-guide p { margin: 0; padding: 10px 16px; white-space: normal; max-width: 90vw }
+.cs-guide:has(p) { flex-wrap: wrap; width: min(95vw,540px); gap: 4px }
+.cs-help { width: min(440px,92vw); color: var(--ivory); padding: 26px; border: 1px solid #947652; line-height: 1.6; user-select: text }
+.cs-help::backdrop { background: #140c076b }
+.cs-help button { float:right }
+.cs-help h2 { margin: 0; font: 32px Georgia,serif }
+
+/* Perspective stage. The tabletop and its front, legs, and raised screen
+   have independent planes. The room photograph sits behind the stage. */
+.cs-rig {
+  position: absolute;
+  left: 50%; top: 63%;
+  width: 0; height: 0;
+  transform: scale(var(--fit));
+  transition: top var(--move), transform var(--move);
+}
+.cs-table {
+  position: absolute; width: calc(var(--wide) * 1px); height: 650px;
+  left: calc(var(--wide) * -.5px); top: -325px;
+  transform-style: preserve-3d;
+  transform: perspective(1620px) rotateX(45deg);
+  transition: transform var(--move);
+}
+.cs-table::before {
+  content: ''; position: absolute; inset: 0; transform: translateZ(-44px);
+  background: linear-gradient(100deg,#ffdfab24,#5e340e40),var(--wood);
+}
+.cs-table::after, .cs-leg {
+  content: ''; position: absolute; inset: 100% 0 auto; height: 54px;
+  transform-origin: top; transform: translateZ(-44px) rotateX(-90deg);
+  background: linear-gradient(#4a210483,#5e2a0a9e),var(--wood);
+  box-shadow: inset 0 2px 4px #ffdc9959;
+}
+.cs-leg {
+  top: 92%; width: 8%; height: 715px; left: 10%;
+  background: linear-gradient(#341200ef,transparent 45%),linear-gradient(90deg,#52200470,#86552a70 65%,#3e1c06c4 66%),var(--wood);
+  box-shadow: 30px 25px 28px -16px #3a1c036b;
+}
+.cs-leg + .cs-leg { left: 82% }
+.casa[data-phase=mixing] .cs-leg { visibility: hidden }
+.casa[data-phase=door] :is(.cs-room,.cs-rig,.cs-table) { transition: none }
+.casa[data-phase=door] .cs-rig { top: 47%; transform: scale(calc(var(--fit) * .32)) }
+.casa[data-phase=door] .cs-table { transform: perspective(4600px) rotateX(72deg) }
+.cs-unit {
+  position: absolute; inset: 50% auto auto 50%; margin: -240px 0 0 -535px; width: 1070px; height: 480px;
+  display: grid; grid-template-columns: 361px 308px 361px; gap: 5px;
+  padding: 15px;
+  transform-style: preserve-3d;
+  border-radius: 24px;
+  box-shadow: inset 0 2px 3px #efe9db66,inset 0 -3px 3px #070707,
+    0 4px #191713, 0 9px #171618, 0 35px 28px #180d0760,25px 48px 34px #260f0280;
+  background:
+    repeating-linear-gradient(0deg,#ffffff04 0 1px,transparent 1px 3px),
+    linear-gradient(112deg,#585650,#353431 21%,#1b1b1d 56%,#343230 91%,#242324);
+  color: #f9f2de;
+  font: bold 15px/1.1 Arial,sans-serif; text-transform: uppercase;
+}
+.cs-front {
+  position: absolute; inset: calc(100% - 2px) 5px auto; height: 44px;
+  display: flex; justify-content: space-around; align-items: center;
+  transform-origin: top; transform: rotateX(-90deg);
+  background: linear-gradient(#101012,#292727 13%,#161515 75%,#080809);
+  box-shadow: inset 0 2px 1px #ffffff30, 0 9px 11px #21090080;
+  border-radius: 0 0 16px 16px; color: #bfb6a7;
+  font-size: 14px; letter-spacing: .4em; pointer-events: none;
+}
+.cs-front span { width: 17%; height: 13px; background: repeating-linear-gradient(90deg, #090808 0 3px,#33312f 3px 5px,#151413 5px 7px) }
+.cs-bolts {
+  --screw: radial-gradient(circle,#080808 0 25%,#545352 30%,#151517 49%,#a0988d 60%,transparent 69%);
+  position: absolute; inset: 12px; pointer-events: none;
+  background: var(--screw) left top, var(--screw) right top, var(--screw) left bottom, var(--screw) right bottom;
+  background-size: 12px 12px; background-repeat: no-repeat;
+}
+.cs-hardware {
+  width: 1280px; height: 1080px; max-width: none; pointer-events: none;
+  position: absolute; top: -540px; left: -640px; visibility: hidden;
+}
+.cs-hardware[data-ready=true] { visibility: visible }
+.cs-rig:has(.cs-hardware[data-ready=true]) .cs-vinyl,
+.cs-rig:has(.cs-hardware[data-ready=true]) .cs-dial i { visibility: hidden }
+.cs-rig:has(.cs-hardware[data-ready=true]) .cs-fader input::-webkit-slider-thumb { opacity: 0 }
+.cs-rig:has(.cs-hardware[data-ready=true]) .cs-fader input::-moz-range-thumb { opacity: 0 }
+.cs-rig:has(.cs-hardware[data-ready=true]) .cs-jog {
+  background: #101012;
+  box-shadow: inset 0 0 0 2px #050506, 0 3px 2px #131212, 7px 12px 14px #080605dd, 25px 15px 23px -3px #04030080;
+}
+.cs-rig:has(.cs-hardware[data-ready=true]) .cs-dial { box-shadow: 10px 11px 12px -7px #000c }
+.cs-unit button { text-transform: uppercase; font-weight: 700 }
+.cs-a { --accent: #7ae0ff }
+.cs-b { --accent: #ffbc63 }
+.cs-deck { display: grid; grid-template-rows: 46px 287px 56px 61px; justify-items: center; position: relative }
+.cs-deck.cs-b { grid-column: 3; grid-row: 1 }
+.cs-deck-head { display:flex; align-items:center; justify-content: space-between; width: 86% }
+.cs-deck-head button, .cs-pads button {
+  background: linear-gradient(#3f3f40,#1c1b1b);
+  border-radius: 7px;
+  border: 2px solid #a49d93;
+  padding: 8px 14px; letter-spacing: .05em;
+  box-shadow: 0 4px 0 #090909,0 6px 7px #0009,inset 0 1px #fff3;
+}
+.cs-deck-head button[aria-pressed=true], .cs-pads button[aria-pressed=true] {
+  color: #0f1618; background: var(--accent); border-color: white; box-shadow: 0 4px 0 #090909,0 0 19px -3px var(--accent);
+}
+.cs-deck .cs-jog {
+  width: 254px; height: 254px; position: relative; top: 11px; border-radius: 50%;
+  align-self: center;
+  background: repeating-radial-gradient(circle,#ffffff20 0px,transparent 1px,transparent 3px),
+    conic-gradient(#605d59,#eee7db,#988e84,#463f39,#d7cabb,#77716a,#fdfcf6,#6d6660,#282624,#ede8df,#605d59);
+  box-shadow: 0 1px #c7bbab,0 5px #383632,0 9px #101011,0 13px #060607,0 18px 19px #080708, inset 0 1px 3px white;
+}
+.cs-vinyl, .cs-vinyl span {
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+}
+.cs-vinyl {
+  width: 91%; height: 91%; position: relative;
+  background: radial-gradient(circle, #171719 35%,transparent 36%),
+    repeating-radial-gradient(circle,#ffffff09 0px,transparent 1px,transparent 3px),
+    conic-gradient(#121214,#252525,#0d0d0f,#191919,#2c2a29,#151516,#090909,#31302f,#121214);
+  box-shadow: inset 0 2px 4px black, 0 -1px #ddd6ce,0 2px #19191a;
+}
+.cs-vinyl span {
+  position: relative; flex-direction: column; gap: 3px; width: 39%; height: 39%; color: var(--accent);
+  background: #0c1014; border: 3px solid currentColor; font-size: 13px; letter-spacing: .1em;
+  box-shadow: inset 0 0 10px #000,0 0 7px currentColor;
+}
+.cs-vinyl strong { color: #fff9ef; font: bold 27px monospace; letter-spacing: 0 }
+.cs-rotation { position: absolute; inset: 2%; border-radius: 50%; animation: cs-spin 1.8s linear infinite; background: repeating-conic-gradient(#dddad697 0deg .5deg,transparent .6deg 5deg); mask: radial-gradient(closest-side,transparent 94%,black 95%) }
+.cs-rotation::before { content: ''; position: absolute; top: 0; width: 9px; background: var(--accent); height: 14% }
+@keyframes cs-spin { to { transform: rotate(360deg) } }
+.cs-transport { display:flex; gap: 22px; width: 84%; align-items: center; justify-content: space-between }
+.cs-transport::before { content: 'PERFORMANCE FX'; order: 1; font-size: 12px; color: #d8cfc2; letter-spacing: .13em }
+.cs-transport button {
+  color: #ffb950; width: 52px; height: 52px; border: 3px solid currentColor; border-radius: 50%;
+  background: var(--metal); box-shadow: 0 3px 0 3px #070707,0 0 12px -3px currentColor;
+}
+.cs-transport button + button { order: 2; color: #9deb9f }
+.cs-transport button[aria-pressed=true] { background: #a4f9ab; box-shadow: 0 0 18px #98ffb488; color: #132318 }
+.cs-pads { display: flex; gap: 9px; align-items: center }
+.cs-pads button { padding: 0; width: 74px; height: 42px; border-color: var(--accent); font-size: 12px; border-radius: 6px; color: #fff; background: linear-gradient(#414143,#242424); box-shadow: inset 0 2px 2px #fff5, 0 2px 0 1px #1f1e1c,0 6px 0 #0b0909,0 8px 8px #0009 }
+.cs-channel-strip {
+  grid-area: 1 / 2;
+  position: relative; display: flex; justify-content: space-between;
+  border-inline: 1px solid #92887b69;
+  background: linear-gradient(90deg,#0004,transparent 50%,#0004);
+  padding: 41px 20px 0;
+}
+.cs-channel { display: flex; flex-direction: column; gap: 20px }
+.cs-knob { display: grid; justify-items: center; gap: 8px; width: 94px; letter-spacing: .09em }
+.cs-knob > span { position: relative; top: -15px }
+.cs-knob b { color: var(--accent); font: 600 16px/1.1 monospace; text-transform: none; letter-spacing: 0 }
+.cs-dial {
+  position: relative; width: 86px; height: 86px;
+  border-radius: 50%; background: repeating-conic-gradient(#c6bfb3 0deg 2deg,transparent 2deg 15deg);
+  touch-action: none; cursor: ew-resize;
+}
+.cs-rig:has(.cs-hardware[data-ready=true]) .cs-dial::after {
+  content: ''; position: absolute; inset: -20px 0 0; border-radius: 50%;
+}
+.cs-dial input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none }
+.cs-dial:has(:focus-visible) { outline: 4px solid #80dfff; outline-offset: 4px }
+.cs-dial::before,.cs-dial i {
+  position: absolute; inset: 8%; content: ''; border-radius: 50%; background: #090909;
+  box-shadow: 0 4px 8px #000,0 0 0 2px #605950;
+}
+.cs-channel[data-selected=true] .cs-dial::before { box-shadow: 0 0 0 3px var(--accent),0 0 18px -1px var(--accent) }
+.cs-dial i {
+  inset: 10% 14% 18%; background: linear-gradient(142deg,#615e58,#232323 45%,#101011);
+  box-shadow: inset 0 1px 2px #f9e8d7aa,0 0 0 3px #141313;
+  transition: transform 90ms ease-out;
+}
+.cs-dial i::after { content: ''; position: absolute; background: #fffbeb; width: 5px; height: 38%; left: 46%; top: 0; border-radius: 2px; box-shadow: 0 0 4px #fcfa }
+.cs-meters { display:flex; gap: 7px; position: absolute; left: 50%; transform: translateX(-50%); top: 72px; height: 243px; padding: 8px; background: #111; border-radius: 5px; border: 1px solid #48423d }
+.cs-meters span { display: flex; align-items: end; width: 13px; background: #353636; mask: repeating-linear-gradient(to top,black 0 8px,transparent 8px 12px) }
+.cs-meters i { width: 100%; background: linear-gradient(to top,#94fdab 0 56%,#ffe564 68%,#f33 97%) bottom / 100% 228px; transition: height .08s }
+.cs-fader { position: absolute; inset: auto 30px 15px; display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 9px; font-size: 13px; letter-spacing: .08em }
+.cs-fader input { appearance: none; margin: 0; width: 100%; height: 39px; background: linear-gradient(transparent 39%,#080808 40% 60%,transparent 61%),repeating-linear-gradient(90deg,#c4b8ae 0 1px,transparent 1px 5%) center / 100% 50% no-repeat; cursor: ew-resize }
+.cs-fader input::-webkit-slider-thumb { appearance: none; width: 30px; height: 48px; background: linear-gradient(90deg,#4b4a46,#111 45%,#eee 46% 54%,#171716 55%,#4c4743); border-radius: 4px; box-shadow: 0 4px 4px black,inset 1px 2px 2px #b1aa9e }
+.cs-display {
+  position: absolute; left: 50%; bottom: 96%; width: 372px; height: 114px; transform-origin: center bottom;
+  transform: translateX(-50%) rotateX(-28deg);
+  border-radius: 14px; border: 9px solid #1d1d1f; padding: 5px 10px;
+  background: #0e1115;
+  box-shadow: 0 -2px #858079,0 0 0 2px #101010,0 10px 12px #000a,inset 0 0 10px #000;
+}
+.cs-track { display: block; position: relative; color: var(--accent); height: 50%; font-size: 13px; letter-spacing: .06em }
+.cs-track span { display:block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.cs-track svg { width: 100%; height: 26px }
+.cs-track input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer }
+.casa[data-phase=mixing] :is(.cs-rig,.cs-table,.cs-room) { transition-duration: 0s }
+.casa[data-phase=mixing] .cs-room { transition: translate .4s ease-out }
+@media (max-aspect-ratio: 6/5) {
+  .casa:not([data-phase=door]) .cs-room { width: max(174vw,130dvh); top: 20%; transform: translate(-51.65%,-28%) scale(1.12) }
+  .casa[data-phase=door] .cs-room { top: 28%; transform: translate(-51.65%,-28%) }
+  .casa[data-phase=door] .cs-rig { transform: scale(calc(var(--fit) * .58)); top: 53% }
+  .casa:not([data-phase=door]) .cs-rig { top: 63% }
+  .cs-mirror { width: min(40vw,36dvh); top: 20% }
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  .casa[data-phase=door] .cs-room { top: 22%; width: max(219vw,144dvh); mask-image: linear-gradient(black 0 89%,transparent) }
+  .casa[data-phase=door] .cs-rig { top: 43% }
+  .casa[data-phase=moving] .cs-room { transition: transform var(--move),top var(--move),width var(--move) }
+  .casa[data-phase=door] .cs-pads { display:flex; gap: 6px }
+  .casa[data-phase=door] .cs-pads button { width: 74px; font-size: 12px }
+  .casa[data-phase=door] .cs-display { width: 340px; bottom: 95%; transform: translateX(-50%) rotateX(-28deg) }
+  .casa[data-phase=door] .cs-track { font-size: 13px }
+  .casa[data-phase=door] .cs-channel { flex-direction: column; gap: 8px }
+  .casa[data-phase=door] .cs-dial { height: 75px; width: 75px }
+  .casa[data-phase=door] .cs-fader { inset: auto 40px 10px; font-size: 12px }
+  .casa[data-phase=door] .cs-fader input { height: 30px }
+  .cs-nav { inset-inline: 9px; gap: 5px; font-size: 12px }
+  .cs-nav a,.cs-nav .cs-stop { padding: 0 11px }
+  .cs-nav > * { height: 38px; min-width: 38px }
+  .cs-guide { font-size: 11px; gap: 6px; padding-right: 6px; width: max-content; max-width: 97vw; white-space: normal }
+  .cs-guide button { flex-shrink: 0; padding: 8px 10px }
+  .cs-tips svg { display:none }
+  .casa:not([data-phase=door]) .cs-room { width: max(219vw,115dvh); top: 17%; transform: translate(-51.65%,-28%) }
+  .cs-mirror { width: min(43vw,28dvh); top: 17% }
+  .cs-mirror span { font-size: 10px; bottom: 0; left: 0 }
+  .casa:not([data-phase=door]) .cs-rig { top: 61%; transform: scale(var(--compact)) }
+  .casa:not([data-phase=door]) .cs-table { transform: perspective(2300px) rotateX(12deg); transform-origin: 50% 565px; height: 1520px; top: -565px }
+  .casa:not([data-phase=door]) .cs-unit { inset: 50% auto auto 50%; margin: -667px 0 0 -355px; width: 710px; height: 944px; grid-template-columns: 1fr 1fr; grid-template-rows: 495px 409px; padding-top: 15px }
+  .casa:not([data-phase=door]) .cs-deck.cs-b { grid-column: 2 }
+  .casa:not([data-phase=door]) .cs-deck { grid-template-rows: 70px 255px 80px 90px }
+  .cs-deck-head { width: 96% }
+  .cs-deck-head button { font-size: 22px; padding: 13px }
+  .cs-deck .cs-jog { width: 220px; height: 220px; top: 0 }
+  .cs-display { width: 560px; height: 133px; transform: translateX(-50%) rotateX(-12deg); bottom: 100% }
+  .cs-track { font-size: 21px }
+  .cs-pads { display:grid; grid-template-columns: 1fr 1fr; gap: 8px }
+  .cs-pads button { width: 148px; height: 45px; font-size: 19px }
+  .cs-transport button { width: 64px; height: 64px; font-size: 18px }
+  .cs-transport::before { font-size: 14px }
+  .casa:not([data-phase=door]) .cs-channel-strip { grid-area: 2 / 1 / 3 / 3; padding: 37px 25px 0; border: none; border-top: 2px solid #817b70 }
+  .cs-front { display: none }
+  .cs-channel { flex-direction: row; gap: 24px }
+  .cs-knob { align-content: start; width: 112px; font-size: 21px }
+  .cs-knob > span { top: -4px }
+  .cs-knob b { font-size: 21px }
+  .cs-dial { width: 112px; height: 112px }
+  .cs-meters { top: 32px; height: 202px }
+  .cs-fader { inset: auto 70px 18px; font-size: 21px }
+  .cs-fader input { height: 75px }
+  .cs-fader input::-webkit-slider-thumb { height: 78px; width: 52px }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .cs-nav { inset: 6px 10px auto; gap: 4px; font-size: 11px }
+  .cs-nav > * { height: 32px; min-width: 32px }
+  .cs-guide { bottom: 2px; font-size: 10px; padding-block: 2px }
+  .cs-guide button { padding-block: 5px }
+}
+@media (prefers-reduced-motion: reduce) {
+  .casa *, .casa *::before, .casa *::after { animation: none !important; transition: none !important }
+}
+
+.cs-jog { touch-action: none; cursor: grab }
+.casa .cs-jog:active { cursor: grabbing }
+.cs-track time { float: right; font-variant-numeric: tabular-nums; padding-left: 8px; color: #fff }
+.cs-transport:has(.cs-reset-pad)::before { display: none }
+.cs-transport button.cs-reset-pad {
+  order: 1; border: 1px solid currentColor; border-radius: 8px; width: 108px; height: 41px;
+  color: var(--accent); font-size: 14px;
+}
+.cs-nav .cs-record { padding: 0 16px }
+.cs-record svg { color: #ff8770; width: 13px }
+.cs-nav .cs-record[data-recording=true] { background: #a82418 !important; font-variant-numeric: tabular-nums; opacity: 1 }
+.cs-record[data-recording=true] svg { color: white }
+.cs-coach { position: absolute; inset: 0; display: flex; flex-wrap: wrap; align-content: end; justify-content: center; align-items: center; gap: 3px; padding: 4px }
+.cs-mirror .cs-coach :is(span,small) { position: static; font-size: clamp(10px,1.65dvh,14px); background: #120f0de0; padding: 4px 9px; border-radius: 7px }
+.cs-coach[data-active=false] i { background: #ffc479 }
+.cs-coach[data-active=true] { box-shadow: inset 0 0 0 2px #7bfeb4; border-radius: 9px }
+.cs-coach[data-active=true] span { color: #90ffc1 }
+.cs-guide { gap: 6px }
+.cs-guide .cs-tips { margin-left: 8px }
+.cs-guide .cs-secondary,.cs-guide .cs-blend { background: #fff1d31c; color: var(--ivory) }
+.cs-guide .cs-blend:enabled { color: #ffda9f; box-shadow: inset 0 0 0 1px #ecbf7666 }
+.cs-tools, .casa .uv-replay-sheet {
+  width: min(900px,96vw); max-height: 94dvh; padding: 20px; background: #1b1918; color: var(--ivory);
+  border: 1px solid #867256; border-radius: 20px; overflow: auto; box-shadow: 0 18px 90px #210e0588;
+  font: 500 13px/1.4 system-ui,sans-serif; color-scheme: dark;
+}
+.casa .uv-replay-sheet { width: min(470px,94vw) }
+.casa dialog::backdrop { background: #170e0680; backdrop-filter: blur(6px) }
+.cs-tools header { display:flex; align-items: center; justify-content: space-between }
+.cs-tools h2,.casa .uv-replay-sheet h2 { color: var(--ivory); font: italic 30px Georgia,serif; margin: 0 }
+.cs-tools button, .cs-tools select, .casa .uv-replay-sheet :is(button,a) {
+  padding: 7px 12px; min-height: 36px; background: #38332e; color: var(--ivory); font: inherit;
+  border-radius: 9px; border: 1px solid #ffffff24;
+}
+.casa dialog button[aria-pressed=true], .casa .uv-replay-sheet a { background: var(--accent,var(--ivory)); color: #171615 }
+.cs-strip { border-bottom: 1px solid #ffffff24; padding: 14px 0 }
+.cs-actions, .cs-actions label { display: flex; align-items: center; gap: 8px }
+.cs-actions { margin-top: 10px; flex-wrap: wrap }
+.cs-actions output { font-size: 12px; flex: 1 1 200px; color: #eee1cc }
+.cs-actions label { margin-inline: auto; font-variant-numeric: tabular-nums }
+.cs-actions input { accent-color: var(--accent,#ffdb9f); margin: 0; max-width: 24vw }
+.cs-tools .uv-waveform { padding: 0; background: transparent; border: 0 }
+.cs-tools .uv-waveform-meta { display: grid; grid-template-columns: 20px minmax(0,1fr) auto auto; align-items: center; gap: 8px; margin-bottom: 7px }
+.cs-tools .uv-deck-id,.cs-tools .uv-waveform-meta strong { color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.cs-tools .uv-waveform-meta div { min-width: 0; display: flex; align-items: center; gap: 6px }
+.cs-tools .uv-waveform-meta div:nth-child(2) { flex-wrap: wrap }
+.cs-tools .uv-waveform-canvas { height: 66px; width: 100%; background: #100f0e; border-radius: 6px; overflow: hidden }
+.cs-tools .uv-waveform-canvas canvas { display: block; width: 100%; height: 100% }
+.cs-tools .uv-waveform-grid-note { display: block; color: #bcb6ae; font-size: 11px; margin: 4px 0 }
+.cs-tools .uv-waveform-meta :is(time,div span) { color: #d5cbbd }
+.cs-tools .uv-loop-message { color: #fbce99 }
+@media (max-width: 980px), (max-height: 540px) {
+  .cs-nav .cs-record, .cs-nav .cs-stop, .cs-nav a { padding: 0 8px }
+  .cs-nav :is(.cs-record,.cs-stop,a) span, .cs-guide .cs-tips { display: none }
+  .cs-guide { padding-right: 5px }
+  .cs-coach small { display: none }
+}
+@media (max-width: 600px) {
+  .cs-tools { padding: 13px }
+  .cs-tools .uv-waveform-meta { grid-template-columns: 16px minmax(0,1fr) auto }
+  .cs-tools .uv-waveform-meta .uv-waveform-signal { grid-row: 2; grid-column: 1 / -1 }
+  .cs-tools .uv-waveform-meta .uv-deck-edit { grid-column: 3; grid-row: 1 }
+  .cs-tools .cs-actions { gap: 6px; font-size: 12px }
+  .cs-tools button, .cs-tools select { padding: 7px 8px }
+  .cs-strip .cs-actions input { max-width: 16vw }
+  .cs-strip .cs-actions label { gap: 4px }
+  .cs-transport button.cs-reset-pad { font-size: 17px; height: 50px; flex-shrink: 0 }
+  .cs-mirror .cs-coach span { font-size: 10px; padding: 2px 4px }
+  .cs-guide button { min-height: 36px }
+}
+.casa .uv-replay-sheet { inset: 0; margin: auto }
+.casa .uv-replay-sheet header strong { color: #ffd095 }
+.cs-tools .uv-waveform-signal meter::-webkit-meter-optimum-value { background: var(--accent) }
+.cs-tools .uv-waveform-signal meter::-moz-meter-bar { background: var(--accent) }
+.cs-strip > button { margin-top: 8px; color: var(--accent) }
+@media (max-width: 980px), (max-height: 540px) {
+  .cs-coach { padding: 2px }
+  .cs-coach span { text-align: center }
+}

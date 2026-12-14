@@ -1,0 +1,178 @@
+import { useMemo, useRef } from 'react'
+import { Pause, Play, Plus } from 'lucide-react'
+import { DJ_NEUTRAL_VALUES, type DeckId, type DeckState, type PerformanceControl, type useDjMixer } from '../hooks/useDjMixer'
+import { effectiveDeckBpm } from '../lib/performanceWaveform'
+import { clock, dialAxis, jogSeconds, dialAngle, dragDial, filterLabel, scopePath } from './controls'
+
+export type Mixer = ReturnType<typeof useDjMixer>
+type ChannelProps = { id: DeckId; mixer: Mixer }
+const channels = ['a', 'b'] as const
+const effects = ['echo', 'delay', 'phaser', 'flanger'] as const
+
+function Knob({ id, mixer, control }: ChannelProps & { control: PerformanceControl }) {
+  const drag = useRef<{ x: number; y: number; value: number; axis: ReturnType<typeof dialAxis> } | null>(null)
+  const value = mixer.decks[id][control]
+  const filter = control === 'filter'
+  const label = filter ? filterLabel(value) : value + '%'
+  function change(next: number) {
+    mixer.claimManualControl(control, id)
+    if (filter) mixer.setDeckFilter(id, next)
+    else mixer.setDeckVolume(id, next)
+  }
+  return (
+    <div className="cs-knob">
+      <span>{control}</span>
+      <div className="cs-dial"
+        title="Drag left or right · Shift for fine control · Double-click to reset"
+        onPointerDown={event => {
+          if (event.button !== 0) return
+          event.currentTarget.querySelector('input')?.focus({ preventScroll: true })
+          event.currentTarget.setPointerCapture(event.pointerId)
+          drag.current = { x: event.clientX, y: event.clientY, value, axis: null }
+          mixer.claimManualControl(control, id)
+        }}
+        onPointerMove={event => {
+          const start = drag.current
+          if (start && event.currentTarget.hasPointerCapture(event.pointerId)) {
+            const dx = event.clientX - start.x
+            const dy = event.clientY - start.y
+            start.axis ??= dialAxis(dx, dy)
+            if (start.axis) change(dragDial(start.value, start.axis === 'x' ? dx : 0, start.axis === 'y' ? dy : 0, event.shiftKey))
+          }
+        }}
+        onLostPointerCapture={() => { drag.current = null }}
+        onDoubleClick={() => change(DJ_NEUTRAL_VALUES[control])}
+      >
+        <input type="range" min={0} max={100} value={value}
+          aria-label={'Deck ' + id.toUpperCase() + ' ' + control} aria-valuetext={label}
+          onChange={event => change(event.target.valueAsNumber)}
+          onKeyDown={event => {
+            if (event.key === 'Enter') change(DJ_NEUTRAL_VALUES[control])
+          }} />
+        <i style={{ transform: 'rotate(' + dialAngle(value) + 'deg)' }} />
+      </div>
+      <b>{label}</b>
+    </div>
+  )
+}
+
+function Deck({ id, mixer }: ChannelProps) {
+  const file = useRef<HTMLInputElement>(null)
+  const deck = mixer.decks[id]
+  const fx = mixer.effects[id]
+  const bpm = effectiveDeckBpm(deck)
+  const jog = useRef<{ x: number; time: number; width: number } | null>(null)
+  const canJog = !deck.beatLoop && !deck.loopPending && !['scheduled', 'fading'].includes(mixer.airMix.phase)
+  const name = 'Deck ' + id.toUpperCase()
+  return (
+    <section aria-label={name} className={'cs-deck cs-' + id}>
+      <div className="cs-deck-head">
+        <button aria-label={'Control ' + name} aria-pressed={mixer.activeDeck === id}
+          disabled={!deck.loaded} onClick={() => mixer.selectPerformanceDeck(id)}>{name}</button>
+        <button aria-label={'Load audio on ' + name} disabled={mixer.demoLoading} onClick={() => file.current?.click()}>
+          <Plus size={18} /> Load
+        </button>
+        <input hidden ref={file} type="file" accept="audio/*" aria-label={name + ' file'}
+          onChange={async event => {
+            const track = event.target.files?.[0]
+            event.target.value = ''
+            if (track && await mixer.loadFile(id, track)) mixer.selectPerformanceDeck(id)
+          }} />
+      </div>
+      <button className="cs-jog" title="Tap to select · Slide sideways to seek · Arrow keys move one beat"
+        onPointerDown={event => {
+          if (event.button !== 0 || !canJog) return
+          event.currentTarget.setPointerCapture(event.pointerId)
+          jog.current = { x: event.clientX, time: mixer.getPlaybackTime(id), width: event.currentTarget.getBoundingClientRect().width }
+        }}
+        onPointerMove={event => {
+          const start = jog.current
+          if (!start || !canJog || !event.currentTarget.hasPointerCapture(event.pointerId)) return
+          const dx = event.clientX - start.x
+          if (Math.abs(dx) >= 4) mixer.seek(id, start.time + jogSeconds(dx, start.width, deck.bpm))
+        }}
+        onLostPointerCapture={() => { jog.current = null }}
+        onKeyDown={event => {
+          if (canJog && ['ArrowRight', 'ArrowLeft'].includes(event.key)) {
+            event.preventDefault()
+            mixer.seek(id, mixer.getPlaybackTime(id) + (event.key === 'ArrowRight' ? 60 : -60) / (deck.bpm || 120))
+          }
+        }} aria-label={'Select ' + name + ' for hand control'}
+        disabled={!deck.loaded} onClick={() => mixer.selectPerformanceDeck(id)} aria-pressed={mixer.activeDeck === id}>
+        <span className="cs-vinyl">
+          <i className="cs-rotation" style={{ animationDuration: 240 / (bpm || 120) + 's', animationPlayState: deck.playing ? 'running' : 'paused' }} />
+          <span><strong>{bpm ? Math.round(bpm) : '–'}</strong>BPM</span>
+        </span>
+      </button>
+      <div className="cs-transport">
+        <button disabled={!deck.loaded} aria-label={'Cue ' + name} onClick={() => mixer.cueDeck(id)}>Cue</button>
+        {fx.selected && <button className="cs-reset-pad" aria-label={'Reset ' + name + ' FX'} disabled={fx.pending}
+          onClick={() => mixer.resetEffect(id)}>Reset FX</button>}
+        <button disabled={!deck.loaded} aria-label={(deck.playing ? 'Pause ' : 'Play ') + name}
+          aria-pressed={deck.playing} onClick={() => void mixer.togglePlayback(id)}>
+          {deck.playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+        </button>
+      </div>
+      <div className="cs-pads">
+        {effects.map(effect => (
+          <button key={effect} aria-label={name + ' ' + effect} disabled={!deck.loaded || fx.pending}
+            aria-pressed={fx.selected === effect} onClick={() => void mixer.toggleEffect(id, effect)}>{effect}</button>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function Scope({ deck, id, seek }: { deck: DeckState; id: DeckId; seek: Mixer['seek'] }) {
+  const path = useMemo(() => scopePath(deck.overview), [deck.overview])
+  const progress = deck.duration ? deck.currentTime / deck.duration : 0
+  return (
+    <label className={'cs-track cs-' + id}>
+      <time>{clock(deck.currentTime)}</time>
+      <span>{id.toUpperCase()} &nbsp; {deck.loaded ? deck.name : 'Empty'}</span>
+      <svg viewBox="0 0 320 24" preserveAspectRatio="none" aria-hidden="true">
+        <path stroke="currentColor" strokeWidth="1.65" d={path} fill="none" />
+        <rect x={0} width={progress * 318} height={24} fill="#000" opacity=".45" />
+        {deck.cuePoint !== null && deck.duration > 0 && <path d={'M' + deck.cuePoint / deck.duration * 318 + ' 0l4 6h-8z'} fill="#81ff93" />}
+        <rect x={progress * 318} width={3} height={24} fill="white" />
+      </svg>
+      <input type="range" aria-label={'Seek Deck ' + id.toUpperCase()} min={0}
+        max={deck.duration || 1} step={0.1} value={deck.currentTime} disabled={!deck.duration}
+        onChange={event => seek(id, event.target.valueAsNumber)} />
+    </label>
+  )
+}
+
+export default function Console({ mixer }: { mixer: Mixer }) {
+  return (
+    <div className="cs-unit">
+      <div className="cs-front" aria-hidden="true"><span />Ultra Vision<span /></div>
+      <div className="cs-bolts" aria-hidden="true" />
+      {channels.map(id => <Deck key={id} id={id} mixer={mixer} />)}
+      <div className="cs-channel-strip">
+        {channels.map(id => (
+          <div className={'cs-channel cs-' + id} key={id} data-selected={mixer.activeDeck === id}>
+            <Knob id={id} mixer={mixer} control="filter" />
+            <Knob id={id} mixer={mixer} control="volume" />
+          </div>
+        ))}
+        <div className="cs-meters" aria-hidden="true">
+          {channels.map(id => <span key={id}><i style={{ height: mixer.decks[id].audioLevel + '%' }} /></span>)}
+        </div>
+        <label className="cs-fader">
+          <input type="range" aria-label="Crossfader" min={-100} max={100} value={mixer.crossfader}
+            onPointerDown={() => mixer.claimManualControl('crossfader')}
+            onDoubleClick={() => { mixer.claimManualControl('crossfader'); mixer.setCrossfader(0) }}
+            onChange={event => {
+              mixer.claimManualControl('crossfader')
+              mixer.setCrossfader(event.target.valueAsNumber)
+            }} />
+          <span>A</span>Crossfader<span>B</span>
+        </label>
+      </div>
+      <div className="cs-display">
+        {channels.map(id => <Scope key={id} deck={mixer.decks[id]} id={id} seek={mixer.seek} />)}
+      </div>
+    </div>
+  )
+}

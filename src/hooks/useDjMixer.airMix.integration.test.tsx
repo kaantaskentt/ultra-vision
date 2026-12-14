@@ -95,15 +95,17 @@ function createAudioElement() {
 }
 
 function Harness({
+  studio = false,
   audioA,
   audioB,
   onUpdate,
 }: {
+  studio?: boolean
   audioA: HTMLAudioElement
   audioB: HTMLAudioElement
   onUpdate: (mixer: Mixer) => void
 }) {
-  const mixer = useDjMixer()
+  const mixer = useDjMixer(studio)
   const { setAudioElement } = mixer
   useLayoutEffect(() => {
     setAudioElement('a', audioA)
@@ -183,6 +185,34 @@ describe('DJ mixer Air Mix lifecycle', () => {
     if (mounted) await act(async () => root.unmount())
     vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+
+  it('holds both playheads on a Casa takeover, then allows a return to original tempo', async () => {
+    await act(async () => {
+      root.render(<Harness studio audioA={audioA} audioB={audioB} onUpdate={mixer => { current = mixer }} />)
+    })
+    await act(async () => { await current.startPerformance() })
+    await act(async () => { await current.startAirMix() })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1200) })
+    expect(current.airMix.phase).toBe('fading')
+    expect(current.crossfader).toBeGreaterThan(-100)
+    await act(async () => { current.claimManualControl('filter', 'a') })
+    expect(current.airMix.phase).toBe('fading')
+    await act(async () => {
+      current.claimManualControl('crossfader')
+      current.setCrossfader(22)
+      await vi.advanceTimersByTimeAsync(12000)
+    })
+    expect(current.airMix.phase).toBe('idle')
+    expect(current.crossfader).toBe(22)
+    expect(audioA.paused).toBe(false)
+    expect(audioB.paused).toBe(false)
+    await act(async () => { await current.startAirMix() })
+    expect(current.crossfader).toBe(22)
+    await act(async () => { current.cancelAirMix() })
+    expect(current.crossfader).toBe(22)
+    await act(async () => current.restoreTempo('b'))
+    expect(audioB.playbackRate).toBe(1)
   })
 
   it('requires one trusted Start performance click', async () => {

@@ -37,12 +37,14 @@ export function scheduleEqualPowerFade(
   source: 'a' | 'b',
   startTime: number,
   duration: number,
+  initialPosition = source === 'a' ? -100 : 100,
 ) {
   const curves = { a: new Float32Array(129), b: new Float32Array(129) }
   for (let i = 0; i < curves.a.length; i += 1) {
     const t = i / (curves.a.length - 1)
     const eased = t * t * (3 - 2 * t)
-    const position = (source === 'a' ? 1 : -1) * (eased * 200 - 100)
+    const destination = source === 'a' ? 100 : -100
+    const position = initialPosition + (destination - initialPosition) * eased
     const gains = equalPowerCrossfade(position)
     curves.a[i] = gains.a
     curves.b[i] = gains.b
