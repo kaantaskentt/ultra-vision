@@ -50,6 +50,10 @@ Casa combines a generated room backdrop and oak texture with a perspective CSS c
 
 In this local demo, slide a platter sideways to seek four beats per platter width. **Blend** moves to the other deck. The bundled demos use their authored bar timing. Local tracks use a timed fade with tempo matching when the grid is reliable. Move the crossfader during a fade to keep both tracks playing or cancel to restore the starting mix. Release your palms after a blend to transfer hand control. Turn this off in **Mix tools**, where you can also change hand response, set cues, match BPM, restore original tempo, align beats, adjust FX depth and toggle four-beat loops. Loops require original speed, files up to 32 MiB and tracks up to four minutes.
 
+For a shorter sweep, the Casa volume control responds gently near pickup and faster over distance. At Balanced, lowering your wrist by about 36% of the camera height moves the default 82% to silence. Close your palm to hold and reposition, then reopen it. The green level strip confirms that the volume hand is engaged. You can also drag the volume knob, hold Shift for fine adjustments, or use the full slider in **Mix tools**.
+
+After camera pickup, point one index finger to reveal **Delay**, **Reverb** and **Off** on the monitor. Hold the fingertip in the upper target for about 0.65 seconds to set the highlighted deck's effect. The desk pads toggle effects directly. **Mix tools** offers all five effects, including Phaser, and a depth slider. Delay repeats on the eighth note. Reverb uses a locally generated stereo impulse. Off resets the effect and its depth.
+
 **Record** captures master audio only. Each take lasts up to three minutes. Preview temporarily mutes the live decks at the speakers. Save up to three takes in the tab, download them or share them on compatible browsers. Leaving or reloading the tab clears them.
 
 ## What it can do

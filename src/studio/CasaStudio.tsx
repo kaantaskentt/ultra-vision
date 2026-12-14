@@ -4,6 +4,8 @@ import type { useVisionRuntime } from '../hooks/useVisionRuntime'
 import Console, { type Mixer } from './Console'
 import { HardwareLayer } from './HardwareLayer'
 import room from './casa.webp'
+import { isPointingHand } from '../lib/vision'
+import { PointEffects } from './PointEffects'
 import { MixTools } from './MixTools'
 import { Takes } from './Takes'
 import { useTakes, type Replay } from './useTakes'
@@ -23,14 +25,22 @@ function RecordTime() {
 }
 
 function Mirror({ vision, mixer, mixing, ready }: { vision: Vision; mixer: Mixer; mixing: boolean; ready: boolean }) {
+  const [aspect, setAspect] = useState(16 / 9)
   const live = vision.status === 'running'
   const deck = mixer.decks[mixer.activeDeck]
   const count = vision.analysis.hands.filter(hand => hand.count >= 3).length
   const holding = ready && mixer.gestureEngaged
+  const pointers = ready ? vision.analysis.hands.filter(isPointingHand) : []
+  const pointing = pointers.length === 1 && deck.loaded
   const swapped = mixer.performanceHandsSwapped
+  const level = (swapped ? 'R' : 'L') + ' ↕ ' + deck.volume + '%'
+  const tone = (swapped ? 'L' : 'R') + ' ↻ ' + filterLabel(deck.filter)
   return (
     <div className="cs-mirror" data-live={live} inert={!mixing}>
-      <video ref={vision.setVideoElement} playsInline muted aria-label="Mirrored local webcam" />
+      <video ref={vision.setVideoElement} onResize={event => {
+        const { videoWidth, videoHeight } = event.currentTarget
+        if (videoWidth && videoHeight) setAspect(videoWidth / videoHeight)
+      }} playsInline muted aria-label="Mirrored local webcam" />
       <canvas ref={vision.setCanvasElement} aria-hidden="true" />
       {mixing && !live && (
         <button className="cs-camera" disabled={vision.status === 'loading'}
@@ -41,9 +51,14 @@ function Mirror({ vision, mixer, mixing, ready }: { vision: Vision; mixer: Mixer
           {vision.status !== 'loading' && <b><Camera aria-hidden="true" />{vision.status === 'error' ? 'Retry camera' : 'Start camera'}</b>}
         </button>
       )}
+      {live && ready && deck.loaded && <PointEffects key={mixer.activeDeck} pointer={pointing ? pointers[0] : null} aspect={aspect} mixer={mixer} />}
+      {live && ready && mixer.volumeHeld && <div className="cs-level" aria-hidden="true"><div style={{ height: deck.volume + '%' }} /></div>}
       {live && <div className="cs-coach" data-active={holding || (!ready && count > 0)}>
-        <span><i />Deck {mixer.activeDeck.toUpperCase()} · {holding ? 'Engaged' : ready ? 'Open palm to grab' : count ? count === 1 ? 'One palm found' : 'Both palms found' : 'Raise one or both palms'}</span>
-        <small>{swapped ? 'R' : 'L'} ↕ {holding ? deck.volume + '%' : 'Volume'}　{swapped ? 'L' : 'R'} ↻ {holding ? filterLabel(deck.filter) : 'Filter'}</small>
+        <span><i />Deck {mixer.activeDeck.toUpperCase()} · {pointing ? 'Hold for FX' : holding ? 'Engaged' : ready ? 'Open palm' : count ? count === 1 ? 'One palm found' : 'Both palms found' : 'Raise one or both palms'}</span>
+        <small data-held={holding}>
+          {holding ? [mixer.volumeHeld && level, mixer.filterHeld && tone].filter(Boolean).join(' · ') :
+            pointing ? mixer.effects[mixer.activeDeck].selected ?? 'FX off' : ready ? 'Point for FX' : (swapped ? 'R' : 'L') + ' ↕ Volume · ' + (swapped ? 'L' : 'R') + ' ↻ Filter'}
+        </small>
       </div>}
     </div>
   )
@@ -164,7 +179,7 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
         <img src={room} alt="" fetchPriority="high" />
         <i style={{ opacity: (mixer.decks.a.audioLevel + mixer.decks.b.audioLevel) / 210 }} />
       </div>
-      <Mirror ready={ready} vision={vision} mixer={mixer} mixing={mixing} />
+      <Mirror ready={ready && !blocked} vision={vision} mixer={mixer} mixing={mixing} />
       <div className="cs-rig" inert={!mixing}>
         <div className="cs-table">
           <div className="cs-leg" /><div className="cs-leg" />
@@ -249,6 +264,7 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
         <p>Press Play demo or load your own audio. Tap a platter to choose the deck your hands control. Press the triangle on either deck to play it.</p>
         <p>Choose Start camera on the screen between the speakers to see yourself. Hold one or both open palms steady until the green confirmation. Your camera and audio stay in this tab. Open your {swapped ? 'left' : 'right'} palm toward the camera, then turn your wrist left or right like a dial. Close it to ease the filter back to neutral.</p>
         <p>Raise or lower your open {swapped ? 'right' : 'left'} hand for volume. Close it to hold. If the controls feel reversed, use Swap hands in Mix tools.</p>
+        <p>For FX, point one index finger at the camera. Hold your fingertip over Delay, Reverb or Off for about 0.7 seconds. This controls the highlighted deck. Mix tools has all five effects and a depth slider.</p>
         <p>Drag any knob or use arrow keys. Double-click or press Enter on a knob to reset. Tap a waveform to seek, slide a platter to jog or tap a pad to toggle its effect.</p>
         <p>Blend starts the incoming track. Grab the fader to finish by hand. Cancel restores your starting mix. Release your hands to follow the new deck.</p>
         <p>Use Mix tools for cues, four-beat loops and tempo. Record saves up to three minutes of master audio per take in this tab.</p>

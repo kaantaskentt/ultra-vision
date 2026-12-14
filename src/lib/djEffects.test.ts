@@ -12,6 +12,12 @@ function graph() {
   }
   const context = {
     currentTime: 1,
+    sampleRate: 48000,
+    createBuffer: vi.fn((count: number, length: number) => {
+      const channels = Array.from({ length: count }, () => new Float32Array(length))
+      return { getChannelData: (index: number) => channels[index] }
+    }),
+    createConvolver: () => node('reverb'),
     createGain: () => node('gain'),
     createDelay: vi.fn(() => node('delay')),
     createBiquadFilter: () => node('filter'),
@@ -62,6 +68,27 @@ describe('deck effects', () => {
     expect(vi.getTimerCount()).toBe(0)
     expect(nodes.filter((n) => n.kind === 'oscillator').every((n) => n.stop.mock.calls.length === 1)).toBe(true)
     expect(nodes.filter((n) => n.kind === 'gain' && n.gain.value < 1 && n.connect.mock.calls.some(([target]) => target.kind === 'delay')).map((n) => n.gain.value)).toEqual([.25, .38, .26])
+  })
+
+  it('builds a stereo room on demand, reuses the impulse and releases it on bypass', () => {
+    vi.useFakeTimers()
+    const { context, rack, nodes } = graph()
+    expect(context.createBuffer).not.toHaveBeenCalled()
+    rack.set('reverb', 35, 120)
+    const impulse = context.createBuffer.mock.results[0].value
+    const channel = impulse.getChannelData(0) as Float32Array
+    expect(channel.length).toBe(76800)
+    expect(channel.slice(0, 864).every(n => n === 0)).toBe(true)
+    expect(channel.slice(900, 2000).some(n => Math.abs(n) > .05)).toBe(true)
+    expect(channel.slice(-300).every(n => Math.abs(n) < .001)).toBe(true)
+    expect(channel[1000]).not.toEqual(impulse.getChannelData(1)[1000])
+    rack.set('delay', 45, 135)
+    rack.set('reverb', 35, 120)
+    expect(context.createBuffer).toHaveBeenCalledOnce()
+    rack.set(null, 35, 120)
+    vi.advanceTimersByTime(200)
+    expect(nodes.filter(n => n.kind === 'reverb').every(n => n.disconnect.mock.calls.length === 1)).toBe(true)
+    rack.dispose()
   })
 
   it('retains the current effect if creating a replacement fails and allows retry', () => {

@@ -476,3 +476,39 @@
   .cs-coach { padding: 2px }
   .cs-coach span { text-align: center }
 }
+
+/* Keep the pointing surface on the image, including when the webcam is 4:3. */
+.cs-mirror { container-type: size }
+.cs-point-surface {
+  position: absolute; inset: 0; margin: auto; pointer-events: none;
+  height: auto; max-height: 100%; align-self: center;
+}
+.cs-point-options { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); height: 43% }
+.cs-point-options b {
+  position: relative; display: grid; place-items: center; margin: 1px; overflow: hidden;
+  text-transform: capitalize; color: var(--ivory); background: #161513b8; border-radius: 7px; font-size: clamp(9px,4.3cqw,15px)
+}
+.cs-point-options b[data-on=true] { color: #90ffc1; box-shadow: inset 0 0 0 1px currentColor }
+.cs-point-options b[data-target=true] { background: #0b2429ce; box-shadow: inset 0 0 0 2px #a5ebff }
+.cs-point-options em { position: absolute; bottom: 1px; left: 0; height: 5px; width: 100%; background: #90ffc1; transform-origin: left }
+.cs-tip { position: absolute; transform: translate(-50%,-50%); width: 13px; height: 13px; border-radius: 100%; border: 2px solid white; box-shadow: 0 0 2px 1px #141010 }
+.cs-coach { pointer-events: none }
+.cs-level { width: 7px; position: absolute; left: 7px; top: 10%; bottom: 20%; background: #181714b0; border-radius: 5px; overflow: hidden }
+.cs-level div { position: absolute; inset: auto 0 0; background: #90ffc1 }
+.cs-knob:is([data-grabbed=true],[data-dragging=true]) b { color: #13231b; background: #90ffc1; box-shadow: 0 0 0 4px #90ffc1; border-radius: 3px }
+.cs-manual-level { margin-top: 7px; display: flex; align-items: center; gap: 14px; font-variant-numeric: tabular-nums }
+.cs-manual-level input { flex: 1; min-width: 0; height: 30px; accent-color: var(--accent); cursor: ew-resize }
+.cs-manual-level b { width: 4ch; text-align: right; color: var(--accent) }
+.cs-tools header { position: sticky; top: -20px; padding-block: 8px; z-index: 1; background: #1b1918 }
+@media (max-width: 600px) {
+  .cs-tools header { top: -13px }
+  .cs-strip .cs-actions { display: grid; grid-template-columns: auto 1fr auto }
+  .cs-strip .cs-actions select { grid-row: 1; grid-column: 2 }
+  .cs-strip .cs-actions label { grid-row: 2; grid-column: 1 / -1; margin-inline: 0; gap: 10px }
+  .cs-strip .cs-actions input { max-width: none; min-width: 0; flex: 1; height: 26px }
+  .cs-manual-level { margin-top: 0; font-size: 12px }
+  .cs-coach small[data-held=true] { display: block; font-size: 10px; padding: 2px 4px }
+  .cs-coach:has(small[data-held=true]) span { display: none }
+  .cs-point-options b { font-size: 9px }
+  .cs-tip { height: 8px; width: 8px; border-width: 1px }
+}

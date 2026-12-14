@@ -25,6 +25,7 @@ import {
   GESTURE_SENSITIVITY,
   VOLUME_GESTURE_SENSITIVITY,
   followGesture,
+  studioVolume,
   transitionGestureClutch,
   transitionFilterGesture,
   type FilterGestureState,
@@ -151,7 +152,7 @@ type PositionGesture = {
   engaged: boolean
 }
 
-type VolumePickup = { baselineInput: number; baselineValue: number }
+type VolumePickup = { baselineInput: number; baselineValue: number; heldInput?: number }
 type GestureReading = { value: number; at: number }
 
 function isMixingHand(hand: HandSummary | null, held: boolean) {
@@ -2348,7 +2349,9 @@ export function useDjMixer(studio = false) {
           handPositionGesturesRef.current[deck] = { baselineInput: input, baselineValue: current }
           readings.volume = { value: current, at: now }
         } else if (elapsed >= 30) {
-          const target = clamp(relativeGestureValue(
+          const motion = studio ? studioVolume(pickup, input, sensitivity) : null
+          if (motion) handPositionGesturesRef.current[deck] = motion.next
+          const target = motion?.target ?? clamp(relativeGestureValue(
             pickup.baselineValue, pickup.baselineInput, input, VOLUME_GESTURE_SENSITIVITY * sensitivity,
           ), 0, 100)
           const value = followGesture(readings.volume.value, target, elapsed)
@@ -2400,6 +2403,7 @@ export function useDjMixer(studio = false) {
       cancelHandFilterRelease,
       resetHandGestureSession,
       scheduleHandFilterRelease,
+      studio,
       setDeckFilter,
       setDeckVolume,
     ],
@@ -2823,6 +2827,8 @@ export function useDjMixer(studio = false) {
     gestureStatus,
     gesturePhase,
     gestureReleaseRequired,
+    volumeHeld: Boolean(handPositionGesturesRef.current[activeDeck]),
+    filterHeld: handFilterGesturesRef.current[activeDeck].phase === 'armed',
     gestureEngaged: gesturePhase === 'armed',
     demoLoading,
     bpmSyncActive: Boolean(bpmSync),

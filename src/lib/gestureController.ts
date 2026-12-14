@@ -21,6 +21,24 @@ export function followGesture(current: number, target: number, elapsedMs: number
   return current + (target - current) * -Math.expm1(-elapsedMs / timeConstant)
 }
 
+type VolumeAnchor = { baselineInput: number; baselineValue: number; heldInput?: number }
+
+// A moving tolerance band ignores jitter. Keep the first 6% of the frame
+// precise, then let a larger sweep cover the channel.
+export function studioVolume(anchor: VolumeAnchor, input: number, sensitivity: number) {
+  const previous = anchor.heldInput ?? anchor.baselineInput
+  const heldInput = clamp(previous, input - 0.009, input + 0.009)
+  const delta = heldInput - anchor.baselineInput
+  const travel = Math.abs(delta)
+  const points = Math.min(travel, 0.06) * 135 + Math.max(0, travel - 0.06) * 255
+  const target = clamp(anchor.baselineValue + Math.sign(delta) * points * sensitivity, 0, 100)
+  // Re-anchor at the end stops so the first reverse motion always works.
+  const next = target === 0 || target === 100
+    ? { baselineInput: heldInput, baselineValue: target, heldInput }
+    : { ...anchor, heldInput }
+  return { target, next }
+}
+
 type FilterDeckId = 'a' | 'b'
 
 export type FilterGestureState =

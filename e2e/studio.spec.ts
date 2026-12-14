@@ -5,8 +5,21 @@ test('Casa entrance, sound, hand pickup, manual mixing and release', async ({ pa
   page.on('pageerror', error => errors.push(error.message))
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await page.goto('/studio')
+  // Record the short entrance before clicking. Software WebGL can finish
+  // the entire transition before Playwright gets its next frame.
+  const desk = page.locator('.casa')
+  await desk.evaluate(element => {
+    const phases: string[] = []
+    const observer = new MutationObserver(() => {
+      phases.push(element.getAttribute('data-phase') ?? '')
+      if (phases.at(-1) === 'mixing') observer.disconnect()
+    })
+    observer.observe(element, { attributes: true, attributeFilter: ['data-phase'] })
+    Object.assign(element, { phases })
+  })
   await button('Enter studio').click()
-  await expect(page.locator('.casa')).toHaveAttribute('data-phase', 'moving')
+  await expect(desk).toHaveAttribute('data-phase', 'mixing')
+  expect(await desk.evaluate(element => Reflect.get(element, 'phases'))).toEqual(['moving', 'mixing'])
   await button('Play demo').click()
   await expect(button('Pause Deck A')).toBeVisible()
   await expect(page.locator('.cs-hardware')).toHaveAttribute('data-ready', 'true')
@@ -128,4 +141,76 @@ test('fixed demo follows the audible deck, takes over a blend and records on mob
   await button('Discard').click()
   await expect(button('Saved takes')).toHaveCount(0)
   expect(errors).toEqual([])
+})
+
+test('Casa wrist pickup and fingertip FX follow simulated hand landmarks', async ({ page }) => {
+  // Deliberately scripted landmarks for motions the static open-palm fixture cannot do.
+  await page.route('**/vision_bundle-*.js', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `
+      export class DrawingUtils { drawConnectors() {} drawLandmarks() {} }
+      export const FilesetResolver = { forVisionTasks: async () => ({}) }
+      export const HandLandmarker = { createFromOptions: async () => ({
+        close() {},
+        detectForVideo() {
+          const { pose = 'open', x = '0.5', y = '0.55' } = document.body.dataset
+          if (pose === 'gone') return { handedness: [], landmarks: [] }
+          const wrist = Number(y)
+          const points = Array.from({length: 21}, () => ({ x: .5, y: wrist, z: 0 }))
+          for (const index of [5,9,13,17]) {
+            const xx = index === 5 ? 1 - Number(x) : .5
+            points[index] = {x: xx, y: wrist - .12, z: 0}
+            points[index+1] = {x: xx, y: wrist - .19, z: 0}
+            points[index+3] = {x: xx, y: pose === 'open' || index === 5 ? wrist - .31 : wrist - .10, z: 0}
+          }
+          return { handedness: [[{categoryName: 'Right'}]], landmarks: [points] }
+        }
+      }) }
+    `,
+  }))
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const hand = (pose: string, y = .55, x = .5) => page.evaluate(data => {
+    Object.assign(document.body.dataset, data)
+  }, { pose, y, x })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/fixed-demo')
+  await button('Enter studio').click()
+  await button('Play demo').click()
+  await button('Start camera').click()
+  await expect(page.locator('.cs-level')).toBeVisible()
+  const volume = page.getByLabel('Deck A volume')
+  await expect(volume).toHaveValue('82')
+  await hand('open', .75)
+  await expect.poll(async () => Number(await volume.inputValue())).toBeLessThan(45)
+  await hand('gone')
+  await expect(page.locator('.cs-level')).toHaveCount(0)
+  const held = await volume.inputValue()
+  await hand('open', .45)
+  await expect(page.locator('.cs-level')).toBeVisible()
+  await expect(volume).toHaveValue(held)
+  await expect(page.locator('.cs-level')).toBeVisible()
+  await hand('point', .55, .17)
+  await expect(button('Deck A delay')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.cs-mirror')).toContainText('Hold for FX')
+  await hand('point', .55, .5)
+  await expect(button('Deck A reverb')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button('Deck A delay')).toHaveAttribute('aria-pressed', 'false')
+  await page.setViewportSize({ width: 390, height: 844 })
+  const geometry = await page.locator('.cs-point-surface').evaluate(surface => {
+    const bounds = surface.getBoundingClientRect()
+    const video = document.querySelector('video')!
+    return { overlay: bounds.width / bounds.height, source: video.videoWidth / video.videoHeight }
+  })
+  expect(geometry.overlay).toBeCloseTo(geometry.source, 1)
+  await hand('point', .55, .83)
+  await expect(page.locator('.cs-point-options b').last()).toHaveAttribute('data-target', 'true')
+  await expect(button('Deck A reverb')).toHaveAttribute('aria-pressed', 'false')
+  await expect(volume).toHaveValue(held)
+  await button('Stop camera').click()
+  await button('Mix tools').click()
+  await expect(page.getByLabel('Deck A channel level')).toHaveValue(held)
+  await page.getByLabel('Deck A channel level').press('Home')
+  await expect(volume).toHaveValue('0')
+  await page.getByLabel('Deck A effect', { exact: true }).selectOption('phaser')
+  await expect(page.getByLabel('Deck A effect', { exact: true })).toHaveValue('phaser')
 })

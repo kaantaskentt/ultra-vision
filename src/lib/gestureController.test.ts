@@ -8,12 +8,33 @@ import {
   GESTURE_CLUTCH_LOST_RELEASE_MS,
   rotaryValueFromVerticalDrag,
   shortestAngleDelta,
+  studioVolume,
   transitionFilterGesture,
   transitionGestureClutch,
   type FilterGestureEvent,
   type FilterGestureState,
   type GestureClutchState,
 } from './gestureController'
+
+describe('Casa relative volume', () => {
+  const anchor = { baselineInput: 0.5, baselineValue: 82 }
+  it('ignores tremor, makes fine changes near pickup and covers the full downward sweep', () => {
+    expect(studioVolume(anchor, .508, 1).target).toBe(82)
+    expect(studioVolume(anchor, .461, 1).target).toBeCloseTo(77.95)
+    expect(studioVolume(anchor, .30, 1).target).toBeCloseTo(40.495)
+    expect(studioVolume(anchor, .30, .65).target).toBeGreaterThan(50)
+    expect(studioVolume(anchor, .14, 1).target).toBe(0)
+  })
+  it('holds through jitter away from pickup and reverses without dead travel at both stops', () => {
+    const move = studioVolume(anchor, .3, 1)
+    expect(studioVolume(move.next, .31, 1).target).toBe(move.target)
+    const full = studioVolume(anchor, .90, 1)
+    expect(full.target).toBe(100)
+    expect(studioVolume(full.next, .86, 1).target).toBeLessThan(100)
+    const silent = studioVolume(anchor, .08, 1)
+    expect(studioVolume(silent.next, .12, 1).target).toBeGreaterThan(0)
+  })
+})
 
 function runFilterTrace(events: FilterGestureEvent[]) {
   let state: FilterGestureState = createFilterGestureState()

@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Pause, Play, Plus } from 'lucide-react'
 import { DJ_NEUTRAL_VALUES, type DeckId, type DeckState, type PerformanceControl, type useDjMixer } from '../hooks/useDjMixer'
 import { effectiveDeckBpm } from '../lib/performanceWaveform'
@@ -7,10 +7,11 @@ import { clock, dialAxis, jogSeconds, dialAngle, dragDial, filterLabel, scopePat
 export type Mixer = ReturnType<typeof useDjMixer>
 type ChannelProps = { id: DeckId; mixer: Mixer }
 const channels = ['a', 'b'] as const
-const effects = ['echo', 'delay', 'phaser', 'flanger'] as const
+const effects = ['echo', 'delay', 'reverb', 'flanger'] as const
 
 function Knob({ id, mixer, control }: ChannelProps & { control: PerformanceControl }) {
   const drag = useRef<{ x: number; y: number; value: number; axis: ReturnType<typeof dialAxis> } | null>(null)
+  const [dragging, setDragging] = useState(false)
   const value = mixer.decks[id][control]
   const filter = control === 'filter'
   const label = filter ? filterLabel(value) : value + '%'
@@ -20,14 +21,15 @@ function Knob({ id, mixer, control }: ChannelProps & { control: PerformanceContr
     else mixer.setDeckVolume(id, next)
   }
   return (
-    <div className="cs-knob">
+    <div className="cs-knob" data-dragging={dragging} data-grabbed={mixer.activeDeck === id && (filter ? mixer.filterHeld : mixer.volumeHeld)}>
       <span>{control}</span>
       <div className="cs-dial"
-        title="Drag left or right · Shift for fine control · Double-click to reset"
+        title="Drag up/down or sideways · Shift for fine control · Double-click to reset"
         onPointerDown={event => {
           if (event.button !== 0) return
           event.currentTarget.querySelector('input')?.focus({ preventScroll: true })
           event.currentTarget.setPointerCapture(event.pointerId)
+          setDragging(true)
           drag.current = { x: event.clientX, y: event.clientY, value, axis: null }
           mixer.claimManualControl(control, id)
         }}
@@ -37,10 +39,20 @@ function Knob({ id, mixer, control }: ChannelProps & { control: PerformanceContr
             const dx = event.clientX - start.x
             const dy = event.clientY - start.y
             start.axis ??= dialAxis(dx, dy)
-            if (start.axis) change(dragDial(start.value, start.axis === 'x' ? dx : 0, start.axis === 'y' ? dy : 0, event.shiftKey))
+            if (!start.axis) return
+            if (filter) {
+              change(dragDial(start.value, start.axis === 'x' ? dx : 0, start.axis === 'y' ? dy : 0, event.shiftKey))
+            } else {
+              // Integrate pointer deltas to avoid sticking at the stops or jumping on Shift.
+              const movement = start.axis === 'x' ? dx : -dy
+              start.value = Math.max(0, Math.min(100, start.value + movement * (event.shiftKey ? 0.15 : 0.5)))
+              start.x = event.clientX
+              start.y = event.clientY
+              change(Math.round(start.value))
+            }
           }
         }}
-        onLostPointerCapture={() => { drag.current = null }}
+        onLostPointerCapture={() => { drag.current = null; setDragging(false) }}
         onDoubleClick={() => change(DJ_NEUTRAL_VALUES[control])}
       >
         <input type="range" min={0} max={100} value={value}

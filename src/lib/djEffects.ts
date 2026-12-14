@@ -1,4 +1,4 @@
-export type DjEffect = 'phaser' | 'flanger' | 'echo' | 'delay'
+export type DjEffect = 'phaser' | 'flanger' | 'echo' | 'delay' | 'reverb'
 
 /** Echo is a filtered quarter-note repeat; delay is a clean eighth-note repeat. */
 export function effectTiming(bpm: number | null) {
@@ -22,6 +22,8 @@ export function createDeckEffects(context: AudioContext, input: AudioNode, outpu
   dry.connect(output)
   input.disconnect(output)
   let active: ReturnType<typeof createBranch> | null = null
+  // Share one synthetic stereo room across repeated taps on this deck.
+  let room: AudioBuffer | undefined
   let disposed = false
   const retired = new Map<ReturnType<typeof createBranch>, ReturnType<typeof setTimeout>>()
   const ramp = (param: AudioParam, value: number) => param.setTargetAtTime(value, context.currentTime, 0.018)
@@ -38,7 +40,27 @@ export function createDeckEffects(context: AudioContext, input: AudioNode, outpu
       for (const node of nodes) node.disconnect()
     }
     try {
-      if (effect === 'phaser') {
+      if (effect === 'reverb') {
+        const convolver = context.createConvolver()
+        nodes.push(convolver)
+        if (!room) {
+          const length = Math.floor(context.sampleRate * 1.6)
+          const impulse = context.createBuffer(2, length, context.sampleRate)
+          const preDelay = Math.round(context.sampleRate * 0.018)
+          for (let channel = 0; channel < 2; channel++) {
+            const data = impulse.getChannelData(channel)
+            let previous = 0
+            for (let i = preDelay; i < length; i++) {
+              previous = 0.62 * previous + 0.38 * (Math.random() * 2 - 1)
+              data[i] = previous * (1 - i / length) ** 3
+            }
+          }
+          room = impulse
+        }
+        convolver.buffer = room
+        send.connect(convolver)
+        convolver.connect(wet)
+      } else if (effect === 'phaser') {
         const lfo = context.createOscillator()
         lfo.frequency.value = 0.22
         lfo.start()

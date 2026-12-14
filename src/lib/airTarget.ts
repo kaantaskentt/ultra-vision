@@ -42,8 +42,8 @@ const SLOT_TARGETS: Readonly<Record<AirHandSlot, ReadonlySet<AirTargetId>>> = {
   right: new Set(['cue-b', 'play-b', 'filter', 'fx-phaser', 'fx-flanger', 'fx-echo', 'fx-delay', 'fx-reset']),
 }
 
-export type AirDwellState = {
-  target: AirTargetId | null
+export type AirDwellState<T extends string = AirTargetId> = {
+  target: T | null
   startedAt: number
   progress: number
   fired: boolean
@@ -51,7 +51,7 @@ export type AirDwellState = {
   originY: number | null
 }
 
-export function createAirDwellState(): AirDwellState {
+export function createAirDwellState<T extends string = AirTargetId>(): AirDwellState<T> {
   return {
     target: null,
     startedAt: 0,
@@ -90,18 +90,18 @@ export function airTargetAtBounds(
   return match?.target ?? null
 }
 
-export function transitionAirDwell(
-  state: AirDwellState,
+export function transitionAirDwell<T extends string>(
+  state: AirDwellState<T>,
   event: {
     enabled: boolean
-    target: AirTargetId | null
+    target: T | null
     now: number
     x?: number
     y?: number
   },
 ) {
   if (!event.enabled || !event.target) {
-    return { state: createAirDwellState(), activate: null as AirTargetId | null }
+    return { state: createAirDwellState<T>(), activate: null as T | null }
   }
 
   if (state.target !== event.target) {
@@ -114,7 +114,7 @@ export function transitionAirDwell(
         originX: event.x ?? null,
         originY: event.y ?? null,
       },
-      activate: null as AirTargetId | null,
+      activate: null as T | null,
     }
   }
 
@@ -135,7 +135,7 @@ export function transitionAirDwell(
         originX: event.x ?? null,
         originY: event.y ?? null,
       },
-      activate: null as AirTargetId | null,
+      activate: null as T | null,
     }
   }
 
