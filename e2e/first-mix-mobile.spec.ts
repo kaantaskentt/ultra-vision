@@ -15,7 +15,7 @@ async function openDemoPerformance(page: Page) {
 }
 
 test('mobile camera-first performance stays usable without zooming out', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/classic')
 
   const allowCamera = page.getByRole('button', { name: 'Allow camera' })
   await expect(allowCamera).toBeVisible()
@@ -74,7 +74,7 @@ test('mobile hand check keeps the preview in view and lets you cancel', async ({
       errors.push(message.text())
     }
   })
-  await page.goto('/')
+  await page.goto('/classic')
   await page.getByRole('button', { name: 'Allow camera' }).click()
   await expect(page.getByRole('heading', { name: 'Raise both hands' })).toBeVisible()
   await expect(page.getByText('0 of 2 hands detected')).toBeInViewport()
@@ -89,7 +89,7 @@ test('mobile hand check keeps the preview in view and lets you cancel', async ({
 
 test('performance controls reflow at 320 CSS pixels', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 })
-  await page.goto('/')
+  await page.goto('/classic')
   await expect(page.getByRole('button', { name: 'Allow camera' })).toBeInViewport()
   await expectNoHorizontalOverflow(page)
 
@@ -105,7 +105,7 @@ test('performance controls reflow at 320 CSS pixels', async ({ page }) => {
 
 test('desktop setup and both waveforms fit the 720p performance viewport', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 })
-  await page.goto('/')
+  await page.goto('/classic')
 
   const progressLabels = page.locator('.uv-flow-progress button span')
   await expect(progressLabels).toHaveCount(3)

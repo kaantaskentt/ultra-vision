@@ -1,16 +1,7 @@
 import { Check, Download, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LocalReplayArtifact } from '../lib/localReplay'
-
-function shareableMix(artifact: LocalReplayArtifact) {
-  if (!navigator.share || !navigator.canShare) return null
-  const files = [new File([artifact.blob], artifact.filename, { type: artifact.mimeType.split(';')[0] })]
-  try {
-    return navigator.canShare({ files }) ? { files } : null
-  } catch {
-    return null
-  }
-}
+import { shareableMix } from '../lib/shareableMix'
 
 function closeDialog(dialog: HTMLDialogElement | null) {
   if (!dialog?.open) return

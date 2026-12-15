@@ -119,3 +119,21 @@ it('skips meter and clock redraws in reduced motion but still shows knob changes
   expect(render).toHaveBeenCalledTimes(2)
   hardware.dispose()
 })
+
+it('keeps the controls in view when the CSS table has a parallel projection', () => {
+  const { hardware, mixer, tick } = setup()
+  vi.stubGlobal('DOMMatrix', class {
+    m22 = Math.SQRT1_2
+    m23 = Math.SQRT1_2
+    m33 = Math.SQRT1_2
+    m34 = 0
+  })
+  hardware.update(mixer, false)
+  tick(10)
+  const camera = render.mock.calls[0][1] as PerspectiveCamera
+  expect(camera.fov).toBeGreaterThan(0)
+  expect(camera.fov).toBeLessThan(1)
+  expect(camera.near).toBeLessThan(camera.position.z - 540)
+  expect(camera.far).toBeGreaterThan(camera.position.z + 540)
+  hardware.dispose()
+})

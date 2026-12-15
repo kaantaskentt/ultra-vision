@@ -6,6 +6,8 @@ import { HardwareLayer } from './HardwareLayer'
 import room from './casa.webp'
 import { PointEffects } from './PointEffects'
 import { MixTools } from './MixTools'
+import { RecordMenu } from './RecordMenu'
+import { captureMix, type RecordingMode } from './recording'
 import { Takes } from './Takes'
 import { useTakes, type Replay } from './useTakes'
 import { clock, filterLabel } from './controls'
@@ -30,7 +32,9 @@ function Mirror({ vision, mixer, mixing, ready }: { vision: Vision; mixer: Mixer
   const count = vision.analysis.hands.filter(hand => hand.count >= 3).length
   const holding = ready && mixer.gestureEngaged
   const swapped = mixer.performanceHandsSwapped
-  const level = (swapped ? 'R' : 'L') + ' ↕ ' + deck.volume + '%'
+  const fx = mixer.effects[mixer.activeDeck]
+  const room = fx.selected === 'reverb'
+  const level = (swapped ? 'R' : 'L') + ' ↕ ' + (room ? 'Rev ' + fx.amount : deck.volume) + '%'
   const tone = (swapped ? 'L' : 'R') + ' ↻ ' + filterLabel(deck.filter)
   return (
     <div className="cs-mirror" data-live={live} inert={!mixing}>
@@ -49,9 +53,9 @@ function Mirror({ vision, mixer, mixing, ready }: { vision: Vision; mixer: Mixer
         </button>
       )}
       {live && ready && deck.loaded && <PointEffects key={mixer.activeDeck} aspect={aspect} mixer={mixer} />}
-      {live && ready && mixer.volumeHeld && <div className="cs-level" aria-hidden="true"><div style={{ height: deck.volume + '%' }} /></div>}
+      {live && ready && mixer.volumeHeld && <div className="cs-level" aria-hidden="true"><div style={{ height: (room ? fx.amount : deck.volume) + '%' }} /></div>}
       {live && <div className="cs-coach" data-active={holding || (!ready && count > 0)}>
-        <span><i />Deck {mixer.activeDeck.toUpperCase()} · {holding ? 'Engaged' : ready ? deck.loaded ? 'Point one finger' : 'Load a track' : count ? count === 1 ? 'One palm found' : 'Both palms found' : 'Raise one or both palms'}</span>
+        <span><i />Deck {mixer.activeDeck.toUpperCase()} · {holding ? 'Engaged' : ready ? deck.loaded ? room ? (swapped ? 'Right' : 'Left') + ' palm ↕ Reverb' : 'Point one finger' : 'Load a track' : count ? count === 1 ? 'One palm found' : 'Both palms found' : 'Raise one or both palms'}</span>
         {(!ready || holding) && <small data-held={holding}>
           {holding ? [mixer.volumeHeld && level, mixer.filterHeld && tone].filter(Boolean).join(' · ') :
             (swapped ? 'R' : 'L') + ' ↕ Volume · ' + (swapped ? 'L' : 'R') + ' ↻ Filter'}
@@ -64,12 +68,15 @@ function Mirror({ vision, mixer, mixing, ready }: { vision: Vision; mixer: Mixer
 export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vision: Vision; replay: Replay }) {
   const library = useTakes(replay)
   const recording = replay.status === 'recording'
+  const [recordMenu, setRecordMenu] = useState(false)
+  const latest = useRef(mixer)
+  useLayoutEffect(() => { latest.current = mixer }, [mixer])
   const [tools, setTools] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [ready, setReady] = useState(false)
   const [follow, setFollow] = useState(true)
   const [preparing, setPreparing] = useState(false)
-  const blocked = tools || helpOpen || Boolean(library.selected)
+  const blocked = recordMenu || tools || helpOpen || Boolean(library.selected)
   const { phase: blend, direction } = mixer.airMix
   const blending = blend === 'scheduled' || blend === 'fading'
   const { a, b } = mixer.decks
@@ -163,6 +170,11 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
   const active = mixer.decks[mixer.activeDeck]
   const playing = mixer.decks.a.playing || mixer.decks.b.playing
   const swapped = mixer.performanceHandsSwapped
+  function startRecording(mode: RecordingMode, includeCamera: boolean) {
+    setRecordMenu(false)
+    const root = booth.current!
+    void replay.start(() => captureMix(mode, root, () => latest.current, includeCamera))
+  }
   function pauseAll() {
     if (blending) mixer.claimManualControl('crossfader')
     for (const id of ['a', 'b'] as const) {
@@ -171,7 +183,7 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
   }
   return (
     <main className="casa" ref={booth} data-phase={phase} id="main-content">
-      <title>Casa · Fixed demo · Ultra Vision</title>
+      <title>Casa · Ultra Vision</title>
       <div className="cs-room" style={{ translate: drift + 'px 0' }}>
         <img src={room} alt="" fetchPriority="high" />
         <i style={{ opacity: (mixer.decks.a.audioLevel + mixer.decks.b.audioLevel) / 210 }} />
@@ -185,13 +197,13 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
         <HardwareLayer mixer={mixer} phase={phase} />
       </div>
       <nav aria-label="Studio" className="cs-nav">
-        <a href="/" aria-label="DJ Room"><ArrowLeft /><span>DJ Room</span></a>
+        <a href="/classic" aria-label="Classic DJ Room" aria-disabled={recording || replay.busy} onClick={e => { if (recording || replay.busy) e.preventDefault() }}><ArrowLeft /><span>Classic</span></a>
         {mixing && <>
           <button className="cs-record" aria-label={recording ? 'Stop recording' : 'Record mix'} data-recording={recording}
-            title={library.takes.length === 3 ? 'Open takes to free a slot' : 'Record master audio · up to 3 minutes'}
-            disabled={replay.busy || (!recording && (!playing || library.takes.length >= 3))}
-            onClick={() => recording ? replay.stop() : void replay.start()}>
-            {recording ? <><Square fill="currentColor" /><RecordTime /></> : <><Circle fill="currentColor" /><span>Record</span></>}
+            title={library.takes.length === 3 ? 'Open takes to free a slot' : 'Record a video or audio mix · up to 3 minutes'}
+            disabled={replay.busy || (!recording && (!a.loaded && !b.loaded || library.takes.length >= 3))}
+            onClick={() => recording ? replay.stop() : setRecordMenu(true)}>
+            {replay.busy ? <output>{recording ? 'Finishing…' : 'Starting…'}</output> : recording ? <><Square fill="currentColor" /><RecordTime /></> : <><Circle fill="currentColor" /><span>Record</span></>}
           </button>
           {library.takes.length > 0 && <button aria-label="Saved takes" title="Saved takes"
             disabled={recording || replay.busy} onClick={() => library.select(library.takes[library.takes.length - 1])}>
@@ -248,11 +260,13 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
                 blend === 'complete' && !handled.current && follow && gestureEngaged ? 'Relax hands to switch decks' :
                 playing && ((mixer.crossfader === -100 && b.playing) || (mixer.crossfader === 100 && a.playing))
                   ? 'Move the fader to hear ' + (mixer.crossfader === -100 ? 'B' : 'A') :
-                live ? (swapped ? 'Right' : 'Left') + ' ↑↓ volume · ' + (swapped ? 'Left' : 'Right') + ' ↻ filter' :
+                mixer.bpmSyncActive ? mixer.bpmSyncMessage :
+                live ? (swapped ? 'Right' : 'Left') + (mixer.effects[mixer.activeDeck].selected === 'reverb' ? ' ↑↓ reverb · ' : ' ↑↓ volume · ') + (swapped ? 'Left' : 'Right') + ' ↻ filter' :
                 playing ? 'Drag a dial or slide a platter' : 'Play a track to start mixing'}</span>
             </>}
         </div>
       )}
+      {recordMenu && <RecordMenu live={live} close={() => setRecordMenu(false)} start={startRecording} />}
       {tools && <MixTools mixer={mixer} close={() => setTools(false)} follow={follow} onFollow={setFollow} />}
       <Takes library={library} solo={mixer.setPreviewSolo} />
       <dialog onClose={() => setHelpOpen(false)} ref={help} className="cs-help" aria-labelledby="cs-help-title">
@@ -261,10 +275,10 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
         <p>Press Play demo or load your own audio. Tap a platter to choose the deck your hands control. Press the triangle on either deck to play it.</p>
         <p>Choose Start camera on the screen between the speakers to see yourself. Hold one or both open palms steady until the green confirmation. Your camera and audio stay in this tab. Open your {swapped ? 'left' : 'right'} palm toward the camera, then turn your wrist left or right like a dial. Relax your palm to ease the filter back to neutral.</p>
         <p>Raise or lower your open {swapped ? 'right' : 'left'} hand for volume. Relax your fingers to keep the level. Reopen anywhere to pick it up again. If the controls feel reversed, use Swap hands in Mix tools.</p>
-        <p>Look for Reverb on the right of the camera view. Point one index finger anywhere in the picture. When the target turns green, pinch thumb and index together to add Reverb to the highlighted deck. Lift the pinch for more, lower it for less. Release to keep the setting. Tap Reset FX to clear it. Other effects are available on the desk and in Mix tools.</p>
+        <p>Look for Reverb on the right of the camera view. Point one index finger anywhere in the picture. When the target turns green, pinch thumb and index together to add Reverb to the highlighted deck. Open your {swapped ? 'right' : 'left'} hand and raise or lower it for depth. Volume stays put while your other wrist controls the filter. Point and pinch again or tap Reverb to return to volume. Other effects are available on the desk and in Mix tools.</p>
         <p>Drag any knob or use arrow keys. Double-click or press Enter on a knob to reset. Tap a waveform to seek, slide a platter to jog or tap a pad to toggle its effect.</p>
         <p>Blend starts the incoming track. Grab the fader to finish by hand. Cancel restores your starting mix. Release your hands to follow the new deck.</p>
-        <p>Use Mix tools for cues, four-beat loops and tempo. Record saves up to three minutes of master audio per take in this tab.</p>
+        <p>Use Mix tools for cues, four-beat loops and tempo. Sync matches the BPM of the deck you press to the other deck. Press again to restore. Record up to three minutes of Casa video or audio. Open Takes to preview and download before leaving.</p>
       </dialog>
     </main>
   )

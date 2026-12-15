@@ -118,6 +118,26 @@ function createFixture(options: { supported?: boolean } = {}) {
 }
 
 describe('local replay controller', () => {
+  it('records the master with video and finishes when the shared tab ends', async () => {
+    const f = createFixture()
+    const video = createTrack()
+    const capture = await f.createMasterCapture()
+    capture.stream.getVideoTracks = () => [video]
+    f.platform.isTypeSupported = type => type === 'video/mp4'
+    const engine = createLocalReplayEngine(f.platform)
+    expect(await engine.start({ createMasterCapture: async () => capture })).toBe(true)
+    const recorder = f.recorders[0]
+    expect(recorder.mimeType).toBe('video/mp4')
+    recorder.emitData(new Blob(['clip'], { type: recorder.mimeType }))
+    video.emitEnded()
+    expect(recorder.stop).toHaveBeenCalledOnce()
+    recorder.emitStop()
+    expect(engine.getSnapshot().artifact?.filename).toMatch(/\.mp4$/)
+    expect(engine.getSnapshot().artifact?.stopReason).toBe('stream-ended')
+    expect(f.release).toHaveBeenCalledOnce()
+    engine.dispose()
+  })
+
   it('names the feature and download as an honest audio-only local artifact', () => {
     expect(LOCAL_REPLAY_LABEL).toBe('Audio-only master mix · stays on this device.')
     expect(

@@ -114,7 +114,7 @@ test('production camera survives handoff, capture, stop, and restart', async ({ 
     }
   })
 
-  await page.goto('/')
+  await page.goto('/classic')
   await expect(page).toHaveTitle(/Ultra Vision/)
   await expect(page.getByRole('heading', { name: 'Your browser. Your DJ booth.' })).toBeVisible()
   await expect.poll(() => page.evaluate(() => window.isSecureContext)).toBe(true)

@@ -880,9 +880,14 @@ export function useDjMixer(studio = false) {
 
   const patchEffect = useCallback((id: DeckId, patch: Partial<typeof effects.a>) => {
     const next = { ...effectsStateRef.current, [id]: { ...effectsStateRef.current[id], ...patch } }
+    if (studio && (effectsStateRef.current[id].selected === 'reverb') !== (next[id].selected === 'reverb')) {
+      // Changing what the level hand owns always requires fresh relative pickup.
+      handPositionGesturesRef.current[id] = null
+      handReadingsRef.current[id].volume = null
+    }
     effectsStateRef.current = next
     setEffects(next)
-  }, [])
+  }, [studio])
 
   const setEffectAmount = useCallback((id: DeckId, amount: number) => {
     const bounded = Math.round(clamp(amount, 0, 100))
@@ -1953,7 +1958,7 @@ export function useDjMixer(studio = false) {
     [activeDeck, cancelHandFilterRelease, disarmGesture, setCrossfader, studio],
   )
 
-  const toggleBpmSync = useCallback(() => {
+  const syncDeck = useCallback((follower?: DeckId) => {
     if (DECK_IDS.some((id) => decksRef.current[id].beatLoop || decksRef.current[id].loopPending)) return
     cancelAirMixRef.current()
     if (bpmSyncRef.current) {
@@ -1971,7 +1976,7 @@ export function useDjMixer(studio = false) {
       return
     }
 
-    const masterId = chooseSyncMaster(
+    const masterId = follower ? (follower === 'b' ? 'a' : 'b') : chooseSyncMaster(
       current.a.playing,
       current.b.playing,
       crossfaderRef.current,
@@ -2016,6 +2021,8 @@ export function useDjMixer(studio = false) {
     setBpmSyncMessage(message)
     setGestureStatus(`${message} · click BPM Sync again to restore`)
   }, [applyDeckTempo, patchDeck, releaseBpmSync])
+
+  const toggleBpmSync = useCallback(() => syncDeck(), [syncDeck])
 
   const alignBeats = useCallback(() => {
     const snapshot = bpmSyncRef.current
@@ -2342,7 +2349,9 @@ export function useDjMixer(studio = false) {
       const filterState = handFilterGesturesRef.current[deck]
       // Casa releases as soon as the palm relaxes to two extended fingers.
       // The original room retains its more permissive hold threshold.
-      const volumeOpen = enabled.volume && manual.volume === null && isMixingHand(volumeHand, !studio && !!pickup)
+      const fx = effectsStateRef.current[deck]
+      const controlsRoom = studio && fx.selected === 'reverb'
+      const volumeOpen = !(controlsRoom && reserved) && enabled.volume && manual.volume === null && isMixingHand(volumeHand, !studio && !!pickup)
       const filterOpen = enabled.filter && manual.filter === null && isMixingHand(filterHand, !studio && filterState.phase === 'armed')
 
       if (!volumeOpen || !volumeHand) {
@@ -2350,7 +2359,7 @@ export function useDjMixer(studio = false) {
         readings.volume = null
       } else {
         const input = 1 - (volumeHand.controlY ?? volumeHand.y)
-        const current = decksRef.current[deck].volume
+        const current = controlsRoom ? fx.amount : decksRef.current[deck].volume
         const elapsed = now - (readings.volume?.at ?? now)
         if (!pickup || !readings.volume || elapsed > GESTURE_CLUTCH_LOST_RELEASE_MS) {
           handPositionGesturesRef.current[deck] = { baselineInput: input, baselineValue: current }
@@ -2363,7 +2372,9 @@ export function useDjMixer(studio = false) {
           ), 0, 100)
           const value = followGesture(readings.volume.value, target, elapsed)
           readings.volume = { value, at: now }
-          setDeckVolume(deck, value, HAND_AUDIO_RAMP_SECONDS)
+          if (controlsRoom) {
+            if (!fx.pending && Math.round(value) !== fx.amount) setEffectAmount(deck, value)
+          } else setDeckVolume(deck, value, HAND_AUDIO_RAMP_SECONDS)
         }
       }
 
@@ -2410,6 +2421,7 @@ export function useDjMixer(studio = false) {
       cancelHandFilterRelease,
       resetHandGestureSession,
       scheduleHandFilterRelease,
+      setEffectAmount,
       studio,
       setDeckFilter,
       setDeckVolume,
@@ -2866,6 +2878,7 @@ export function useDjMixer(studio = false) {
     setCrossfader,
     claimManualControl,
     toggleBpmSync,
+    syncDeck,
     restoreTempo,
     alignBeats,
     tapTempo,

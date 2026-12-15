@@ -219,7 +219,11 @@ export function buildHardware(canvas: HTMLCanvasElement, context: WebGL2Renderin
     if (dirty || moving) {
       const matrix = new DOMMatrix(getComputedStyle(table).transform)
       plate.rotation.x = -Math.atan2(matrix.m23, matrix.m22)
-      camera.position.z = -matrix.m33 / matrix.m34
+      // A parallel CSS view has no perspective term. Approximate it with
+      // a long lens, keeping depth precision close to the hardware.
+      camera.position.z = matrix.m34 ? -matrix.m33 / matrix.m34 : 1_000_000
+      camera.near = Math.max(10, camera.position.z - 1500)
+      camera.far = camera.position.z + 1500
       camera.fov = 360 / Math.PI * Math.atan(canvas.clientHeight / (2 * camera.position.z))
       camera.updateProjectionMatrix()
       dirty = false
@@ -247,17 +251,25 @@ export function buildHardware(canvas: HTMLCanvasElement, context: WebGL2Renderin
     }
     slide(mixer.crossfader)
     renderer.render(scene, camera)
+    // Copy the live 3D pass before WebGL clears its drawing buffer.
+    if (canvas.hasAttribute('data-capture')) canvas.dispatchEvent(new Event('casa-frame'))
     if (canvas.dataset.ready !== 'true') canvas.dataset.ready = 'true'
     if (animate) requestDraw()
   }
   function requestDraw() {
     if (!frame) frame = requestAnimationFrame(draw)
   }
+  function renderCaptureStart() {
+    // Populate the first recorded frame even when reduced motion stops the render loop.
+    cancelAnimationFrame(frame)
+    draw(performance.now())
+  }
   const observer = new ResizeObserver(resize)
   observer.observe(unit)
   window.addEventListener('resize', resize)
   document.addEventListener('visibilitychange', requestDraw)
   canvas.addEventListener('webglcontextrestored', resize)
+  canvas.addEventListener('casa-redraw', renderCaptureStart)
   motion.addEventListener('change', requestDraw)
   return {
     update(next: Mixer, entering: boolean) {
@@ -283,6 +295,7 @@ export function buildHardware(canvas: HTMLCanvasElement, context: WebGL2Renderin
       window.removeEventListener('resize', resize)
       document.removeEventListener('visibilitychange', requestDraw)
       canvas.removeEventListener('webglcontextrestored', resize)
+      canvas.removeEventListener('casa-redraw', renderCaptureStart)
       motion.removeEventListener('change', requestDraw)
       scene.traverse(node => {
         if (node instanceof Mesh) {

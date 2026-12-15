@@ -41,7 +41,7 @@ async function loadGeneratedDemo(page: Page) {
 }
 
 test('camera-off DJ Room meets WCAG A/AA and exposes its keyboard path', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/classic')
   await expect(page.getByRole('heading', { name: 'Your browser. Your DJ booth.' })).toBeVisible()
   await expectNoWcagViolations(page, 'Camera-off DJ Room')
 
@@ -58,7 +58,7 @@ test('camera-off DJ Room meets WCAG A/AA and exposes its keyboard path', async (
 })
 
 test('loaded-demo DJ Room stays responsive and meets WCAG A/AA', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/classic')
   await page.getByRole('button', { name: 'Use your own tracks' }).click()
   const supportsLongTasks = await page.evaluate(() => {
     if (!PerformanceObserver.supportedEntryTypes.includes('longtask')) return false
@@ -96,7 +96,7 @@ test('loaded-demo DJ Room stays responsive and meets WCAG A/AA', async ({ page }
 })
 
 test('camera-off Vision workspace meets WCAG A/AA', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/classic')
   await page.getByRole('button', { name: 'Vision' }).click()
   await expect(page.getByRole('heading', {
     name: 'See what the camera understands.',
@@ -118,7 +118,7 @@ test('390px Vision permission error keeps its recovery visible', async ({ page }
       },
     })
   })
-  await page.goto('/')
+  await page.goto('/classic')
   await loadGeneratedDemo(page)
   await page.getByRole('button', { name: 'Vision' }).click()
   await page.getByRole('button', { name: 'Start camera' }).click()
@@ -186,7 +186,7 @@ test('demo camera cancellation keeps the music playing and its action reachable 
       value: () => new Promise<MediaStream>(() => {}),
     })
   })
-  await page.goto('/')
+  await page.goto('/classic')
   await loadGeneratedDemo(page)
   await page.getByRole('button', { name: 'Start camera', exact: true }).click()
   const progress = page.locator('.camera-loading')
@@ -210,7 +210,25 @@ test('demo camera cancellation keeps the music playing and its action reachable 
 
 test('390px loaded-demo DJ Room meets WCAG A/AA', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/')
+  await page.goto('/classic')
   await loadGeneratedDemo(page)
   await expectNoWcagViolations(page, '390px loaded-demo DJ Room')
+})
+
+test('Casa entrance, controls and recording options meet WCAG A/AA checks', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Enter studio' })).toBeVisible()
+  await expectNoWcagViolations(page, 'Casa entrance')
+  await press('Enter studio')
+  await press('Play demo')
+  await expectNoWcagViolations(page, 'Casa desktop')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expectNoWcagViolations(page, 'Casa phone')
+  await press('Mix tools')
+  await expectNoWcagViolations(page, 'Casa tools')
+  await press('Close mix tools')
+  await press('Record mix')
+  await expectNoWcagViolations(page, 'Casa recorder')
 })

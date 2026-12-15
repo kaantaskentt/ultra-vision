@@ -162,7 +162,7 @@
   position: absolute; width: calc(var(--wide) * 1px); height: 650px;
   left: calc(var(--wide) * -.5px); top: -325px;
   transform-style: preserve-3d;
-  transform: perspective(1620px) rotateX(45deg);
+  transform: var(--projection, perspective(1620px)) rotateX(45deg);
   transition: transform var(--move);
 }
 .cs-table::before {
@@ -184,7 +184,7 @@
 .casa[data-phase=mixing] .cs-leg { visibility: hidden }
 .casa[data-phase=door] :is(.cs-room,.cs-rig,.cs-table) { transition: none }
 .casa[data-phase=door] .cs-rig { top: 47%; transform: scale(calc(var(--fit) * .32)) }
-.casa[data-phase=door] .cs-table { transform: perspective(4600px) rotateX(72deg) }
+.casa[data-phase=door] .cs-table { transform: var(--projection, perspective(4600px)) rotateX(72deg) }
 .cs-unit {
   position: absolute; inset: 50% auto auto 50%; margin: -240px 0 0 -535px; width: 1070px; height: 480px;
   display: grid; grid-template-columns: 361px 308px 361px; gap: 5px;
@@ -340,7 +340,7 @@
   .casa:not([data-phase=door]) .cs-rig { top: 63% }
   .cs-mirror { width: min(40vw,36dvh); top: 20% }
 }
-@media (max-width: 760px) and (orientation: portrait) {
+@media (max-width: 760px) and (orientation: portrait), (max-aspect-ratio: 4/5) {
   .casa[data-phase=door] .cs-room { top: 22%; width: max(219vw,144dvh); mask-image: linear-gradient(black 0 89%,transparent) }
   .casa[data-phase=door] .cs-rig { top: 43% }
   .casa[data-phase=moving] .cs-room { transition: transform var(--move),top var(--move),width var(--move) }
@@ -362,7 +362,7 @@
   .cs-mirror { width: min(43vw,28dvh); top: 17% }
   .cs-mirror span { font-size: 10px; bottom: 0; left: 0 }
   .casa:not([data-phase=door]) .cs-rig { top: 61%; transform: scale(var(--compact)) }
-  .casa:not([data-phase=door]) .cs-table { transform: perspective(2300px) rotateX(12deg); transform-origin: 50% 565px; height: 1520px; top: -565px }
+  .casa:not([data-phase=door]) .cs-table { transform: var(--projection, perspective(2300px)) rotateX(12deg); transform-origin: 50% 565px; height: 1520px; top: -565px }
   .casa:not([data-phase=door]) .cs-unit { inset: 50% auto auto 50%; margin: -667px 0 0 -355px; width: 710px; height: 944px; grid-template-columns: 1fr 1fr; grid-template-rows: 495px 409px; padding-top: 15px }
   .casa:not([data-phase=door]) .cs-deck.cs-b { grid-column: 2 }
   .casa:not([data-phase=door]) .cs-deck { grid-template-rows: 70px 255px 80px 90px }
@@ -418,26 +418,7 @@
 .cs-guide .cs-tips { margin-left: 8px }
 .cs-guide .cs-secondary,.cs-guide .cs-blend { background: #fff1d31c; color: var(--ivory) }
 .cs-guide .cs-blend:enabled { color: #ffda9f; box-shadow: inset 0 0 0 1px #ecbf7666 }
-.cs-tools, .casa .uv-replay-sheet {
-  width: min(900px,96vw); max-height: 94dvh; padding: 20px; background: #1b1918; color: var(--ivory);
-  border: 1px solid #867256; border-radius: 20px; overflow: auto; box-shadow: 0 18px 90px #210e0588;
-  font: 500 13px/1.4 system-ui,sans-serif; color-scheme: dark;
-}
-.casa .uv-replay-sheet { width: min(470px,94vw) }
 .casa dialog::backdrop { background: #170e0680; backdrop-filter: blur(6px) }
-.cs-tools header { display:flex; align-items: center; justify-content: space-between }
-.cs-tools h2,.casa .uv-replay-sheet h2 { color: var(--ivory); font: italic 30px Georgia,serif; margin: 0 }
-.cs-tools button, .cs-tools select, .casa .uv-replay-sheet :is(button,a) {
-  padding: 7px 12px; min-height: 36px; background: #38332e; color: var(--ivory); font: inherit;
-  border-radius: 9px; border: 1px solid #ffffff24;
-}
-.casa dialog button[aria-pressed=true], .casa .uv-replay-sheet a { background: var(--accent,var(--ivory)); color: #171615 }
-.cs-strip { border-bottom: 1px solid #ffffff24; padding: 14px 0 }
-.cs-actions, .cs-actions label { display: flex; align-items: center; gap: 8px }
-.cs-actions { margin-top: 10px; flex-wrap: wrap }
-.cs-actions output { font-size: 12px; flex: 1 1 200px; color: #eee1cc }
-.cs-actions label { margin-inline: auto; font-variant-numeric: tabular-nums }
-.cs-actions input { accent-color: var(--accent,#ffdb9f); margin: 0; max-width: 24vw }
 .cs-tools .uv-waveform { padding: 0; background: transparent; border: 0 }
 .cs-tools .uv-waveform-meta { display: grid; grid-template-columns: 20px minmax(0,1fr) auto auto; align-items: center; gap: 8px; margin-bottom: 7px }
 .cs-tools .uv-deck-id,.cs-tools .uv-waveform-meta strong { color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
@@ -455,7 +436,6 @@
   .cs-coach small { display: none }
 }
 @media (max-width: 600px) {
-  .cs-tools { padding: 13px }
   .cs-tools .uv-waveform-meta { grid-template-columns: 16px minmax(0,1fr) auto }
   .cs-tools .uv-waveform-meta .uv-waveform-signal { grid-row: 2; grid-column: 1 / -1 }
   .cs-tools .uv-waveform-meta .uv-deck-edit { grid-column: 3; grid-row: 1 }
@@ -467,7 +447,6 @@
   .cs-mirror .cs-coach span { font-size: 10px; padding: 2px 4px }
   .cs-guide button { min-height: 36px }
 }
-.casa .uv-replay-sheet { inset: 0; margin: auto }
 .casa .uv-replay-sheet header strong { color: #ffd095 }
 .cs-tools .uv-waveform-signal meter::-webkit-meter-optimum-value { background: var(--accent) }
 .cs-tools .uv-waveform-signal meter::-moz-meter-bar { background: var(--accent) }
@@ -514,18 +493,129 @@
 .cs-level { width: 7px; position: absolute; left: 7px; top: 10%; bottom: 20%; background: #181714b0; border-radius: 5px; overflow: hidden }
 .cs-level div { position: absolute; inset: auto 0 0; background: #90ffc1 }
 .cs-knob:is([data-grabbed=true],[data-dragging=true]) b { color: #13231b; background: #90ffc1; box-shadow: 0 0 0 4px #90ffc1; border-radius: 3px }
-.cs-manual-level { margin-top: 7px; display: flex; align-items: center; gap: 14px; font-variant-numeric: tabular-nums }
-.cs-manual-level input { flex: 1; min-width: 0; height: 30px; accent-color: var(--accent); cursor: ew-resize }
-.cs-manual-level b { width: 4ch; text-align: right; color: var(--accent) }
-.cs-tools header { position: sticky; top: -20px; padding-block: 8px; z-index: 1; background: #1b1918 }
-@media (max-width: 600px) {
-  .cs-tools header { top: -13px }
-  .cs-strip .cs-actions { display: grid; grid-template-columns: auto 1fr auto }
-  .cs-strip .cs-actions select { grid-row: 1; grid-column: 2 }
-  .cs-strip .cs-actions label { grid-row: 2; grid-column: 1 / -1; margin-inline: 0; gap: 10px }
-  .cs-strip .cs-actions input { max-width: none; min-width: 0; flex: 1; height: 26px }
-  .cs-manual-level { margin-top: 0; font-size: 12px }
+@media (max-width: 980px), (max-height: 540px) {
   .cs-coach small[data-held=true] { display: block; font-size: 10px; padding: 2px 4px }
   .cs-coach:has(small[data-held=true]) span { display: none }
   .cs-tip { height: 8px; width: 8px; border-width: 1px }
+}
+
+.cs-deck .cs-sync {
+  position: absolute; z-index: 1; top: 57px; left: 4px; width: 55px; height: 55px;
+  border-radius: 50%; border: 2px solid var(--accent); font: 800 12px Arial; letter-spacing: .035em;
+  background: radial-gradient(ellipse at 40% 0,#474747,#181719 80%); color: #fff;
+  box-shadow: 0 5px 0 2px #0f0e0d, inset 0 0 0 3px #121212, 0 6px 10px #0008;
+}
+.cs-deck .cs-sync[aria-pressed=true] { background: var(--accent); color: #130e0c; box-shadow: 0 4px 0 #000,0 0 18px var(--accent) }
+.cs-deck .cs-sync[data-leader=true] { color: var(--accent) }
+.cs-sync::before { content: ''; position: absolute; inset: -9px; border-radius: 50% }
+.cs-nav [aria-disabled=true] { opacity: .52; cursor: default }
+.casa .cs-sheet {
+  inset: 0; margin: auto; max-height: calc(100dvh - 28px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  width: min(92vw, 456px); padding: 22px; border-radius: 24px; color: var(--ivory); color-scheme: dark;
+  border: 1px solid #f8dcaf44; background: linear-gradient(142deg,#302720,#181511 75%);
+  font: 520 14px/1.42 system-ui,sans-serif; box-shadow: 0 24px 100px #18090075;
+  overscroll-behavior: contain; scrollbar-width: thin; user-select: text;
+}
+.casa .cs-sheet[open] { display: block }
+.casa .cs-tools { width: min(94vw, 530px) }
+.cs-sheet header,.cs-download,.cs-row,.cs-shelf,.cs-row label,.cs-camera-opt { display: flex; align-items: center; gap: 9px }
+.cs-sheet header,.cs-row { justify-content: space-between }
+.cs-sheet header h2 { margin: 0; font: italic 33px/1.1 Georgia,serif; color: var(--ivory) }
+.cs-sheet p,.cs-sheet footer { font-size: 13px; margin: 9px 0 15px; color: #d7cbbc }
+.cs-sheet footer { margin: 15px 0 0 }
+.cs-sheet :is(button,select,a),.cs-tools .uv-deck-edit button {
+  min-height: 42px; border: 1px solid #ffffff24; border-radius: 12px; padding: 8px 13px;
+  background: #ffffff0d; color: var(--ivory); font: 620 13px/1.25 system-ui,sans-serif;
+}
+.cs-sheet svg { flex: none; width: 17px; height: 17px }
+.cs-sheet header button { border-radius: 50%; width: 42px; padding: 0 }
+.cs-sheet button:hover { background: #ffffff19 }
+.cs-sheet .cs-primary,.cs-sheet button[aria-pressed=true] { background: var(--accent,var(--ivory)); color: #1a140c }
+.cs-sheet .cs-choice { width: 100%; margin-top: 10px; justify-content: start; gap: 14px; text-align: left; padding: 15px; font-size: 15px }
+.cs-choice svg { width: 22px; height: 22px }
+.cs-choice small { display: block; font: 500 12px/1.4 system-ui; margin-top: 3px; opacity: .84 }
+.cs-choice.cs-primary small { opacity: 1; color: #3a281b; background: var(--ivory) }
+.cs-camera-opt { padding: 10px 3px; cursor: pointer; font-size: 13px }
+.cs-camera-opt input { height: 18px; width: 18px; accent-color: #ffdaa4; margin: 0 }
+.casa .cs-takes { width: min(94vw,610px) }
+.cs-takes video,.cs-takes audio { display: block; width: 100%; max-height: 46dvh; background: #0b0908; border-radius: 14px; object-fit: contain }
+.cs-takes video { min-height: min(26dvh, 180px) }
+.cs-download,.cs-shelf { margin-top: 14px; flex-wrap: wrap }
+.cs-download a { flex: 1; min-height: 48px; font-size: 15px }
+.cs-shelf .cs-trash { margin-left: auto; color: #ffb79c }
+.cs-sheet .cs-keep { width: 100%; margin-top: 14px }
+.cs-pages { border: 0; min-width: 0; display: grid; grid-template-columns: 1fr 1fr 1fr; padding: 4px; background: #100e0d; border-radius: 15px; margin: 18px 0 }
+.cs-pages button { background: transparent; border: none }
+.cs-tools .uv-waveform-meta { grid-template-columns: 20px minmax(0,1fr) auto; margin: 0 0 10px }
+.cs-tools .uv-waveform-meta .uv-deck-edit { grid-column: 1/-1; grid-row: 2; display:grid; grid-template-columns: 1fr 1fr }
+.cs-tools .uv-waveform-meta .uv-waveform-signal { grid-column: 3; grid-row: 1 }
+.cs-tools .uv-waveform-meta .uv-waveform-signal :is(span,meter),.cs-tools .uv-waveform-grid-note { display:none }
+.cs-tools .uv-waveform-meta div:nth-child(2) { display:grid; gap: 3px }
+.cs-tools .uv-waveform-meta strong { font-size: 15px }
+.cs-tools .uv-waveform-meta time { font-size: 12px }
+.cs-tools .uv-waveform-canvas { height: 88px; border-radius: 10px }
+.cs-tools .uv-deck-edit button[aria-pressed=true] { color: #151515; background: var(--accent) }
+.cs-slider { display: grid; grid-template-columns: 54px minmax(0,1fr) 44px; gap: 11px; align-items: center; margin: 10px 0; font-size: 13px }
+.cs-slider b { text-align: right; color: var(--accent); font-variant-numeric: tabular-nums }
+.cs-slider input { width: 100%; min-width: 0; height: 36px; margin: 0; accent-color: var(--accent); cursor: ew-resize }
+.cs-row { flex-wrap: wrap }
+.cs-row label { flex: 1; font-size: 13px }
+.cs-row select { flex: 1; min-width: 105px; cursor: pointer; background: #393128 }
+.cs-tools details { margin-top: 15px; border-top: 1px solid #ffffff22 }
+.cs-tools summary { padding: 15px 0 3px; cursor: pointer; color: #e5c395; font-size: 13px }
+.cs-tools details[open] summary { margin-bottom: 12px }
+.cs-tools details .cs-row { justify-content: start }
+@media (max-width: 760px) and (orientation: portrait), (max-aspect-ratio: 4/5) {
+  .cs-deck .cs-sync { top: 84px; left: 3px; width: 66px; height: 66px; font-size: 16px }
+  .casa .cs-sheet { padding: 15px }
+  .cs-sheet :is(button,a) { padding-inline: 9px }
+  .cs-sheet header h2 { font-size: 28px }
+  .cs-shelf { gap: 4px }
+  .cs-sheet select { font-size: 16px }
+}
+@media (max-width: 440px) {
+  .cs-shelf button { font-size: 11px; padding-inline: 6px }
+  .cs-shelf .cs-trash { margin-left: 0 }
+}
+@media (max-height: 610px) and (orientation: landscape) {
+  .casa .cs-sheet { padding-block: 13px }
+  .cs-sheet header h2 { font-size: 24px }
+  .cs-guide .cs-tips { display: none }
+  .cs-guide { min-width: 0; max-width: 98vw }
+}
+
+@media (min-width: 610px) and (max-aspect-ratio: 4/5) {
+  .casa:not([data-phase=door]) .cs-room { top: 15%; width: max(180vw,110dvh) }
+  .cs-mirror { top: 15%; width: min(37vw, 34dvh) }
+  .cs-guide, .cs-nav { font-size: 14px }
+  .cs-guide button, .cs-nav > * { min-height: 44px; min-width: 44px }
+  .cs-guide button { padding-inline: 16px }
+}
+@media (max-width: 360px) and (orientation: portrait) {
+  .cs-nav { top: max(7px,env(safe-area-inset-top)) }
+  .casa:not([data-phase=door]) .cs-rig { top: 60% }
+}
+
+@container (max-width: 212px) {
+  .cs-mirror .cs-reverb { top: 4%; right: 3%; padding: .4em .55em; min-height: 24px }
+  .cs-reverb svg { display: none }
+  .cs-mirror .cs-coach small[data-held=true] { font-size: 9px; padding-inline: 2px }
+  .cs-mirror .cs-coach span { font-size: 9px }
+}
+@media (min-width: 370px) and (max-width: 600px) and (orientation: portrait) {
+  .cs-nav .cs-record span { display: inline }
+  .cs-nav .cs-record { padding-inline: 12px }
+}
+
+/* WebKit can shear the painted CSS table away from its hit boxes when
+   projecting a scaled 3D subtree. Use the same parallel view as the GPU. */
+@supports (font: -apple-system-body) {
+  .cs-table { --projection: translateZ(0px) }
+  .casa[data-phase=mixing] .cs-table::before { bottom: -65% }
+  .casa[data-phase=mixing] .cs-table::after { display: none }
+}
+
+@media (max-width: 1260px) {
+  .cs-nav .cs-stop { padding: 0 8px }
+  .cs-nav .cs-stop span, .cs-nav button:disabled[aria-label="Replay entrance"] { display: none }
 }

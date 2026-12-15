@@ -22,7 +22,7 @@ function App() {
   const [djNavigationLocked, setDjNavigationLocked] = useState(false)
   const [targetColor, setTargetColor] = useState<TargetColor>('purple')
   const [localCrate, setLocalCrate] = useState<LocalCrateTrack[]>([])
-  const studio = ['/studio', '/fixed-demo'].includes(window.location.pathname.replace(/\/$/, ''))
+  const studio = ['', '/studio', '/fixed-demo'].includes(window.location.pathname.replace(/\/$/, ''))
   const mixer = useDjMixer(studio)
   const replay = useLocalReplay({ createMasterCapture: mixer.createMasterCapture })
   const {

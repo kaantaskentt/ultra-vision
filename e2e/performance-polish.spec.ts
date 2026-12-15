@@ -13,7 +13,7 @@ test('renders a transparent neutral filter and an audible sweep in Web Audio', a
       route.fulfill({ contentType: 'text/javascript', body: outputText }))
   }
 
-  await page.goto('/')
+  await page.goto('/classic')
   const signals = await page.evaluate(async (url) => {
     const { createDeckFilter } = await import(url)
     const result: Record<string, number> = {}
@@ -45,7 +45,7 @@ test('renders a transparent neutral filter and an audible sweep in Web Audio', a
 
 test('keeps a four-beat loop on the audio clock across repeated wraps', async ({ page }) => {
   const manifest = JSON.parse(await readFile(new URL('../dist/.vite/manifest.json', import.meta.url), 'utf8'))
-  await page.goto('/')
+  await page.goto('/classic')
   const result = await page.evaluate(async (moduleUrl) => {
     const { createDeckLoop } = await import(moduleUrl)
     const rate = 48_000
@@ -79,7 +79,7 @@ test('recovers from loop preparation failure and clears the loop on cue', async 
       return Promise.reject(new DOMException('Test decoder failure', 'EncodingError'))
     }
   })
-  await page.goto('/')
+  await page.goto('/classic')
   await page.getByRole('button', { name: 'Try demo now' }).click()
   const deck = page.getByRole('region', { name: 'Deck A waveform' })
   const loop = deck.getByRole('button', { name: '4-beat loop for Deck A' })
@@ -113,7 +113,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
-    await page.goto('/')
+    await page.goto('/classic')
     await page.getByRole('button', { name: 'Try demo now' }).click()
     const deckB = page.getByRole('region', { name: 'Deck B waveform' })
     const seek = deckB.getByRole('slider', { name: 'Seek Deck B' })
@@ -194,7 +194,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
 }
 
 test('fits the responsive booth and honors reduced motion', async ({ page }, testInfo) => {
-  await page.goto('/')
+  await page.goto('/classic')
   await page.getByRole('button', { name: 'Try demo now' }).click()
   await expect(page.getByRole('region', { name: 'Deck A waveform' })).toBeVisible()
   const records = page.locator('.uv-platter i')
@@ -239,7 +239,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
-    await page.goto('/')
+    await page.goto('/classic')
     await expect(page).toHaveTitle(/Ultra Vision/)
     await page.getByRole('button', { name: 'Try demo now' }).click()
     await expect(page.getByRole('region', { name: 'Deck B waveform' })).toBeVisible()
@@ -290,7 +290,7 @@ test('effect failure preserves playback and supports retry', async ({ page }) =>
       return original.apply(this, args)
     }
   })
-  await page.goto('/')
+  await page.goto('/classic')
   await page.getByRole('button', { name: 'Try demo now' }).click()
   await page.getByRole('button', { name: 'Echo effect' }).click()
   await expect(page.getByRole('alert')).toContainText('Effect could not start')
@@ -303,7 +303,7 @@ test('effect failure preserves playback and supports retry', async ({ page }) =>
 test('renders every effect through real Web Audio and verifies repeat timing', async ({ page }, testInfo) => {
   const manifest = JSON.parse(await readFile(new URL('../dist/.vite/manifest.json', import.meta.url), 'utf8'))
   const moduleUrl = `/${manifest['src/lib/djEffects.ts'].file}`
-  await page.goto('/')
+  await page.goto('/classic')
   const rendered = await page.evaluate(async (url) => {
     const { createDeckEffects } = await import(url)
     const results = []
@@ -354,7 +354,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
     await page.setViewportSize(viewport)
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
-    await page.goto('/')
+    await page.goto('/classic')
     await expect(page.getByRole('button', { name: 'Try demo now' })).toBeInViewport()
     await page.screenshot({ path: testInfo.outputPath(`start-${viewport.width}.png`), fullPage: true })
     await page.getByRole('button', { name: 'Try demo now' }).click()
@@ -442,7 +442,7 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: width === 1280 ? 720 : 844 })
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
-    await page.goto('/')
+    await page.goto('/classic')
     await page.getByRole('button', { name: 'Try demo now' }).click()
     await expect(page.getByRole('region', { name: 'Deck A waveform' })).toBeVisible()
     await page.getByRole('button', { name: 'Tracks + Create', exact: true }).click()
@@ -501,7 +501,7 @@ test('measures playing waveform redraws with normal and reduced motion', async (
   const measurements = []
   for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await page.emulateMedia({ reducedMotion })
-    await page.goto('/')
+    await page.goto('/classic')
     await page.getByRole('button', { name: 'Try demo now' }).click()
     await expect(page.getByRole('region', { name: 'Deck A waveform' })).toBeVisible()
     await page.getByRole('button', { name: /Play Deck B/ }).click()

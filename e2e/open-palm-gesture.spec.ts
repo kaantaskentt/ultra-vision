@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 test('synthetic open palm reaches the simplified controls without a pickup jump', async ({ page }) => {
   test.setTimeout(360_000)
-  await page.goto('/')
+  await page.goto('/classic')
   await page.getByRole('button', { name: 'Try demo now' }).click()
   await expect(page.getByRole('region', { name: 'Deck A waveform' })).toBeVisible()
   await page.getByRole('button', { name: 'Start camera' }).click()

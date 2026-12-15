@@ -1,4 +1,5 @@
 import {
+  AIR_MIX_REPLAY_MIME_TYPES,
   AIR_MIX_REPLAY_HARD_MAX_BYTES,
   AIR_MIX_REPLAY_MAX_BYTES,
   AIR_MIX_REPLAY_MAX_DURATION_MS,
@@ -113,11 +114,13 @@ function recorderOptions(mimeType?: string): MediaRecorderOptions {
   return {
     ...(mimeType ? { mimeType } : {}),
     audioBitsPerSecond: 128_000,
+    ...(mimeType?.startsWith('video/') ? { videoBitsPerSecond: 2_200_000 } : {}),
   }
 }
 
 function createRecorder(platform: LocalReplayPlatform, stream: MediaStream) {
-  for (const mimeType of LOCAL_REPLAY_MIME_TYPES) {
+  const types = stream.getVideoTracks().length ? AIR_MIX_REPLAY_MIME_TYPES : LOCAL_REPLAY_MIME_TYPES
+  for (const mimeType of types) {
     let supported = false
     try {
       supported = platform.isTypeSupported(mimeType)
@@ -139,13 +142,14 @@ function createRecorder(platform: LocalReplayPlatform, stream: MediaStream) {
   }
 }
 
-function extensionForAudioMime(mimeType: string) {
-  return mimeType.toLowerCase().includes('mp4') ? 'm4a' : 'webm'
+function extensionForMime(mimeType: string) {
+  if (!mimeType.toLowerCase().includes('mp4')) return 'webm'
+  return mimeType.startsWith('video/') ? 'mp4' : 'm4a'
 }
 
 export function createLocalReplayFilename(mimeType: string, date = new Date()) {
   const timestamp = date.toISOString().replace(/[:.]/g, '-').replace('T', '_').replace('Z', '')
-  return `ultra-vision-master-mix_${timestamp}.${extensionForAudioMime(mimeType)}`
+  return `ultra-vision-master-mix_${timestamp}.${extensionForMime(mimeType)}`
 }
 
 export function createLocalReplayEngine(
@@ -156,7 +160,7 @@ export function createLocalReplayEngine(
   let sessionId = 0
   let recorder: MediaRecorder | null = null
   let capture: ReplayAudioCapture | null = null
-  let audioTrack: MediaStreamTrack | null = null
+  let captureTracks: MediaStreamTrack[] = []
   let trackEndedHandler: (() => void) | null = null
   let deadline: TimerHandle | null = null
   let chunks: Blob[] = []
@@ -186,10 +190,10 @@ export function createLocalReplayEngine(
       recorder.onstop = null
     }
     if (trackEndedHandler) {
-      audioTrack?.removeEventListener('ended', trackEndedHandler)
+      for (const track of captureTracks) track.removeEventListener('ended', trackEndedHandler)
       trackEndedHandler = null
     }
-    audioTrack = null
+    captureTracks = []
     capture?.release()
     capture = null
     recorder = null
@@ -292,7 +296,7 @@ export function createLocalReplayEngine(
       const nextRecorder = createRecorder(platform, pendingCapture.stream)
       capture = pendingCapture
       pendingCapture = null
-      audioTrack = liveTrack
+      captureTracks = [liveTrack, ...capture.stream.getVideoTracks()]
       recorder = nextRecorder
       chunks = []
       chunkBytes = 0
@@ -350,7 +354,7 @@ export function createLocalReplayEngine(
           return
         }
 
-        const mimeType = nextRecorder.mimeType || chunks.find((chunk) => chunk.type)?.type || 'audio/webm'
+        const mimeType = nextRecorder.mimeType || chunks.find((chunk) => chunk.type)?.type || (captureTracks.length > 1 ? 'video/webm' : 'audio/webm')
         const blob = new Blob(chunks, { type: mimeType })
         let url: string
         try {
@@ -386,9 +390,9 @@ export function createLocalReplayEngine(
         if (disposed || currentSession !== sessionId || snapshot.status !== 'recording') return
         stop('stream-ended')
       }
-      liveTrack.addEventListener('ended', trackEndedHandler)
+      for (const track of captureTracks) track.addEventListener('ended', trackEndedHandler)
       publish({ status: 'recording', busy: false, artifact: snapshot.artifact, error: null })
-      if (liveTrack.readyState === 'ended') stop('stream-ended')
+      if (captureTracks.some(track => track.readyState === 'ended')) stop('stream-ended')
       return true
     } catch (error) {
       pendingCapture?.release()

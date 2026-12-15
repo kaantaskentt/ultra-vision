@@ -31,9 +31,9 @@
 
 No account, API key, database, backend, or personal audio files are required for the first mix. Ultra Vision combines two bundled original demo tracks, a two-deck Web Audio mixer, and deliberate hand control in one browser tab.
 
-## Try your first mix in one click
+## Try the Classic DJ Room
 
-1. [Run this branch locally](#run-it-locally) and choose **DJ Room**. The [hosted release](https://ultra-vision.vercel.app) may trail these local changes.
+1. [Run this branch locally](#run-it-locally) and open **Classic** at `/classic`. The [hosted release](https://ultra-vision.vercel.app) may trail these local changes.
 2. Press **Try demo now**. The two original tracks load and Deck A starts playing. No camera permission or signup is required.
 3. For hand control, choose **Allow camera** during setup. Hold both hands beside your chest until the check turns green and the track loader opens. You can continue without the camera. If you’re already mixing, choose **Start camera** on the stage, where you can cancel or retry without stopping your music. The entire camera image stays visible without cropping.
 4. Open **Tracks + Create** to add up to ten local tracks, or choose **Use your own tracks** at startup and press **Start performance**. Deck B is optional. The crate survives switching between DJ Room and Vision, and adding files preserves existing tracks.
@@ -44,19 +44,19 @@ Close your hand to lock volume; Filter instead returns to its neutral midpoint a
 
 ## Casa local studio prototype
 
-Run `npm run dev` and open `/fixed-demo` (also available at `/studio`) at the printed local address. Choose **Enter studio** for the short walk-in, then **Play demo** or **Load** on either deck. Sound and camera are opt-in. The original DJ Room remains at `/`. Switching back via the DJ Room link leaves the studio session.
+Run `npm run dev` and open `/` (also available at `/fixed-demo` and `/studio`) at the printed local address. Choose **Enter studio** for the short walk-in, then **Play demo** or **Load** on either deck. Sound and camera are opt-in. The **Classic** link leaves Casa and takes you to `/classic` for the original DJ Room and Vision.
 
 Casa combines a generated room backdrop and oak texture with a perspective CSS chassis, Three.js jog wheels, knobs and crossfader, live Web Audio meters, seekable waveforms, effect pads and manual controls. The room has a fixed viewpoint after entry. Native controls remain available if WebGL 2 is unavailable. Select **Start camera** on the monitor between the speakers to see your mirrored video there. Only hand landmarks drive the controls. The existing MediaPipe hand model downloads on first use. Tap a platter to select a deck, open your right palm and rotate your wrist for the filter, or move your left palm vertically for volume. Relax your fingers or move out of view to release. **Swap hands** reverses the mapping. Drag dials or use arrow keys, and double-click or press Enter to reset one. Reduced motion skips the entrance and platter rotation.
 
-In this local demo, slide a platter sideways to seek four beats per platter width. **Blend** moves to the other deck. The bundled demos use their authored bar timing. Local tracks use a timed fade with tempo matching when the grid is reliable. Move the crossfader during a fade to keep both tracks playing or cancel to restore the starting mix. Release your palms after a blend to transfer hand control. Turn this off in **Mix tools**, where you can also change hand response, set cues, match BPM, restore original tempo, align beats, adjust FX depth and toggle four-beat loops. Loops require original speed, files up to 32 MiB and tracks up to four minutes.
+In this local demo, slide a platter sideways to seek four beats per platter width. **Blend** moves to the other deck. The bundled demos use their authored bar timing. Local tracks use a timed fade with tempo matching when the grid is reliable. Move the crossfader during a fade to keep both tracks playing or cancel to restore the starting mix. Release your palms after a blend to transfer hand control. The round **Sync** button makes that deck follow the other deck’s BPM. Press again to restore tempo. Beat alignment is a separate action in **Mix tools → Deck A or B → Tempo & beat alignment**. Each deck page also has cues, loops and FX depth. **Hands** changes response, hand mapping and automatic deck selection after a blend. Loops require original speed, files up to 32 MiB and tracks up to four minutes.
 
 For a shorter sweep, the Casa volume control responds gently near pickup and faster over distance. At Balanced, lowering your wrist by about 36% of the camera height moves the default 82% to silence. Relax your fingers to hold and reposition, then reopen your palm. The green level strip confirms that the volume hand is engaged. You can also drag the volume knob, hold Shift for fine adjustments, or use the full slider in **Mix tools**.
 
-After camera pickup, the **Reverb** target is always visible on the right of the monitor for a loaded deck. Tap it to toggle, or point one index finger anywhere in the picture. When the target turns green and the pinch prompt appears, pinch thumb and index together to engage **Reverb** on the highlighted deck. Move the pinch up or down to change its percentage. Release to keep the setting, or tap **Reset FX** to bypass it and restore the default 35%. The other hand can still mix. The desk pads toggle effects directly. **Mix tools** offers all five effects, including Phaser, and a depth slider. Delay repeats on the eighth note. Reverb uses a locally generated stereo impulse.
+After camera pickup, the **Reverb** target is always visible on the right of the monitor for a loaded deck. Tap it to toggle, or point one index finger anywhere in the picture. When the target turns green and the pinch prompt appears, pinch thumb and index together to engage **Reverb** on the highlighted deck. Slide the pinch vertically or release and move your open volume hand up and down to change the percentage. Volume stays fixed while the other wrist filters. Relax to hold the depth. Point and pinch again or tap **Reverb** to resume volume control. **Reset FX** also restores the default 35%. The desk pads toggle effects directly. **Mix tools** offers all five effects, including Phaser, and a depth slider. Delay repeats on the eighth note. Reverb uses a locally generated stereo impulse.
 
 For a private local demo pair, set both `CASA_LOCAL_A` and `CASA_LOCAL_B` in ignored `.env.development.local` to JSON objects with an absolute MP3 `path`, `title`, numeric `bpm` and first bar `offset` in seconds. Restart Vite and use the loopback URL. Only the local development server reads these files, on Enter studio. Leave both unset for the bundled pair. Do not commit the configuration or tracks.
 
-**Record** captures master audio only. Each take lasts up to three minutes. Preview temporarily mutes the live decks at the speakers. Save up to three takes in the tab, download them or share them on compatible browsers. Leaving or reloading the tab clears them.
+**Record** offers **Casa video** (a clean rendering of the live deck with optional camera), **Record this tab** (choose the Casa tab to include everything visible, including your live camera), and **Audio only** when supported. All modes use the master mix without microphone audio. Stop to preview, download, share on supported devices, or keep up to three takes in memory. Preview playback mutes the live decks at the speakers. Recording stops after three minutes, at the size limit or when the tab is hidden. Download before leaving Casa, reloading or closing the tab.
 
 ## What it can do
 
@@ -135,7 +135,7 @@ The current runtime uses React 19, TypeScript, Vite, MediaPipe Tasks Vision, Can
 
 MediaPipe is the shipped vision runtime. NVIDIA Eagle / LocateAnything is **not** part of the current browser application; it remains a researched option for future open-vocabulary grounding. Its integration and model-license risks are documented in [docs/EAGLE_NEXT.md](./docs/EAGLE_NEXT.md).
 
-The recorder captures the post-master mix into bounded browser memory without requesting camera or microphone access. Share mix opens the device share sheet where file sharing is supported. Download mix provides the same audio file on other browsers.
+The Classic recorder captures the post-master mix into bounded browser memory without requesting camera or microphone access. Share mix opens the device share sheet where file sharing is supported. Download mix provides the same audio file on other browsers.
 
 ## Quality and privacy
 
@@ -173,7 +173,7 @@ Read [Building Ultra Vision with Codex](./docs/BUILDING_WITH_CODEX.md) for the d
 
 ## Project status
 
-Ultra Vision is an active experimental project. Vision, two-deck mixing, dual-hand control, bounded local audio replay, and the real-browser camera lifecycle are functional. Phrase-aware mixing for uploaded tracks, video replay and hosted sharing, a broader measured hand-gesture fixture corpus, and measured long-session performance remain future work.
+Ultra Vision is an active experimental project. Vision, two-deck mixing, dual-hand control, bounded local audio replay, and the real-browser camera lifecycle are functional. Phrase-aware mixing for uploaded tracks, hosted sharing, a broader measured hand-gesture fixture corpus, and measured long-session performance remain future work.
 
 Read the [roadmap](./ROADMAP.md), [testing strategy](./docs/TESTING.md), [30-minute acceptance session](./docs/30_MINUTE_TEST_SESSION.md), its [print-ready PDF](./output/pdf/Ultra-Vision-30-Minute-Test-Guide.pdf), and the [contributor guide](./CONTRIBUTING.md). Focused issues and pull requests are welcome.
 

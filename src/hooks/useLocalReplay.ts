@@ -42,8 +42,8 @@ export function useLocalReplay({ createMasterCapture }: UseLocalReplayOptions) {
   }, [])
 
   const start = useCallback(
-    () => engineRef.current?.start({
-      createMasterCapture: () => createMasterCaptureRef.current(),
+    (capture?: UseLocalReplayOptions['createMasterCapture']) => engineRef.current?.start({
+      createMasterCapture: capture ?? (() => createMasterCaptureRef.current()),
     }) ?? Promise.resolve(false),
     [],
   )

@@ -21,7 +21,7 @@ function Knob({ id, mixer, control }: ChannelProps & { control: PerformanceContr
     else mixer.setDeckVolume(id, next)
   }
   return (
-    <div className="cs-knob" data-dragging={dragging} data-grabbed={mixer.activeDeck === id && (filter ? mixer.filterHeld : mixer.volumeHeld)}>
+    <div className="cs-knob" data-dragging={dragging} data-grabbed={mixer.activeDeck === id && (filter ? mixer.filterHeld : mixer.volumeHeld && mixer.effects[id].selected !== 'reverb')}>
       <span>{control}</span>
       <div className="cs-dial"
         title="Drag up/down or sideways · Shift for fine control · Double-click to reset"
@@ -76,6 +76,9 @@ function Deck({ id, mixer }: ChannelProps) {
   const jog = useRef<{ x: number; time: number; width: number } | null>(null)
   const canJog = !deck.beatLoop && !deck.loopPending && !['scheduled', 'fading'].includes(mixer.airMix.phase)
   const name = 'Deck ' + id.toUpperCase()
+  const other = mixer.decks[id === 'a' ? 'b' : 'a']
+  const leader = mixer.bpmSyncMaster === id
+  const synced = mixer.bpmSyncTarget === id
   return (
     <section aria-label={name} className={'cs-deck cs-' + id}>
       <div className="cs-deck-head">
@@ -91,6 +94,11 @@ function Deck({ id, mixer }: ChannelProps) {
             if (track && await mixer.loadFile(id, track)) mixer.selectPerformanceDeck(id)
           }} />
       </div>
+      <button className="cs-sync" aria-label={'Beat sync ' + name}
+        data-leader={leader} aria-pressed={synced}
+        title={mixer.bpmSyncActive ? 'Restore original tempos' : 'Match ' + name + ' to the other BPM'}
+        disabled={!canJog || !!other.beatLoop || other.loopPending || !bpm || !other.bpm}
+        onClick={() => mixer.syncDeck(id)}>{leader ? 'Lead' : 'Sync'}</button>
       <button className="cs-jog" title="Tap to select · Slide sideways to seek · Arrow keys move one beat"
         onPointerDown={event => {
           if (event.button !== 0 || !canJog) return
