@@ -39,6 +39,14 @@ describe('studio reverb pickup', () => {
     expect(step(held, 200, sample(.2, .1))?.amount).toBe(100)
     expect(step(held, 200, sample(.2, .8))?.amount).toBe(0)
   })
+  it('keeps a visible target ready across a slow frame only for the same steady hand', () => {
+    const aimed = step(ready, 120, point)
+    expect(step(aimed, 760, pinch)?.grab).toEqual({ y: .6, amount: 35 })
+    expect(step(aimed, 760, { ...pinch, x: .6 })).toBeNull()
+    expect(step(aimed, 900, pinch)).toBeNull()
+    expect(step(step(aimed, 160, null), 210, pinch)).toBeNull()
+    expect(step(ready, 600, pinch)).toBeNull()
+  })
   it('releases on separation, tracking loss, ambiguous or stale input and never resumes a lost pinch', () => {
     expect(step(held, 200, sample(.5, .6, false))).toBeNull()
     expect(step(held, 200, point)?.grab).toBeNull()

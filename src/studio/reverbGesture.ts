@@ -10,6 +10,8 @@ export type ReverbPose = {
   at: number
   pointedAt: number
   since: number
+  palmX: number
+  palmY: number
   grab: Grab | null
   amount: number
 }
@@ -17,7 +19,14 @@ export type ReverbPose = {
 // Distances are in palm lengths. Separate close/open thresholds suppress chatter.
 // A bent index can stop looking like a point just before the fingers touch.
 export function trackReverb(last: ReverbPose | null, hands: Hands, now: number, amount: number): ReverbPose | null {
-  const prior = last && now - last.at <= 300 ? last : null
+  // A slow render can skip the frame where thumb and index meet. Preserve
+  // a confirmed aim for the same, stationary palm only. A missing hand
+  // still clears it immediately and an existing drag never gets this grace.
+  const palm = last && hands[last.slot]
+  const sameAim = last && !last.grab && last.pointedAt - last.since >= POINT_SETTLE_MS && palm &&
+    Math.hypot(palm.x - last.palmX, palm.y - last.palmY) < 0.1
+  const windowMs = sameAim ? 750 : 300
+  const prior = last && now - last.at <= windowMs ? last : null
   const pointing = (['left', 'right'] as const).filter(slot => isPointingHand(hands[slot]))
   if (pointing.length > 1) return null
   const slot = prior?.slot ?? pointing[0]
@@ -36,9 +45,10 @@ export function trackReverb(last: ReverbPose | null, hands: Hands, now: number, 
     return { ...prior, at: now, amount: next === 0 || next === 100 || Math.abs(next - prior.amount) >= 2 ? next : prior.amount }
   }
   if (pointing.length && gap >= 0.42) {
-    return { slot, at: now, pointedAt: now, since: prior && !prior.grab ? prior.since : now, grab: null, amount }
+    return { slot, at: now, palmX: hand.x, palmY: hand.y, pointedAt: now,
+      since: prior && !prior.grab ? prior.since : now, grab: null, amount }
   }
-  if (!prior || prior.grab || now - prior.pointedAt > 300 || gap >= 0.42) return null
+  if (!prior || prior.grab || now - prior.pointedAt > windowMs || gap >= 0.42) return null
   if (gap > 0.24) return { ...prior, at: now }
   if (now - prior.since < POINT_SETTLE_MS) return null
   return { ...prior, at: now, grab: { y, amount }, amount }

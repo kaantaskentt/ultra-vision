@@ -157,6 +157,12 @@ test('Casa wrist pickup and fingertip FX follow simulated hand landmarks', async
         close() {},
         detectForVideo() {
           const { pose = 'open', x = '0.5', y = '0.55' } = document.body.dataset
+          if (pose === 'gone' && innerWidth === 390) {
+            const now = performance.now()
+            if (!this.lastFrame || now - this.lastFrame > 300) this.stableSince = now
+            this.lastFrame = now
+            if (now - this.stableSince > 1500) document.body.dataset.mobileReady = 'true'
+          }
           if (pose === 'gone') return { handedness: [], landmarks: [] }
           const wrist = Number(y)
           const points = Array.from({length: 21}, () => ({ x: .5, y: wrist, z: 0 }))
@@ -198,6 +204,11 @@ test('Casa wrist pickup and fingertip FX follow simulated hand landmarks', async
   await expect(volume).toHaveValue(held)
   const reverb = button('Deck A reverb')
   const monitor = page.locator('.cs-point-surface')
+  const target = button('Toggle Reverb on deck A')
+  await expect(target).toBeVisible()
+  await expect(target).toHaveAttribute('aria-pressed', 'false')
+  await expect(monitor).toBeHidden()
+  await page.locator('.cs-mirror').screenshot({ path: 'artifacts/fixed-demo/reverb-ready.png' })
   async function checkTip(x: number, y: number) {
     await expect(monitor).toBeVisible()
     await expect.poll(() => monitor.evaluate((surface, target) => {
@@ -215,37 +226,50 @@ test('Casa wrist pickup and fingertip FX follow simulated hand landmarks', async
   }
   await hand('point', .55, .17)
   await checkTip(.17, .24)
-  await expect(monitor.getByText('Pinch')).toBeVisible()
+  await expect(monitor.getByText('Pinch to select')).toBeVisible()
+  await expect(target).toHaveCSS('background-color', 'rgb(162, 255, 202)')
   await page.waitForTimeout(850)
   await expect(reverb).toHaveAttribute('aria-pressed', 'false')
   await expect(button('Deck A delay')).toHaveAttribute('aria-pressed', 'false')
   await hand('pinch', .55, .17)
   await expect(reverb).toHaveAttribute('aria-pressed', 'true')
-  await expect(monitor.locator('strong')).toHaveText('35%')
+  await expect(target.locator('strong')).toHaveText('35%')
   await hand('pinch', .4, .17)
-  await expect(monitor.locator('strong')).toHaveText('74%')
+  await expect(target.locator('strong')).toHaveText('74%')
   await expect(volume).toHaveValue(held)
   await page.screenshot({ path: 'artifacts/fixed-demo/pinch-desktop.png' })
   await hand('gone')
   await expect(monitor).toBeHidden()
   await expect(reverb).toContainText('74%')
   await page.setViewportSize({ width: 390, height: 844 })
+  await expect(target).toBeVisible()
+  await expect(target).toContainText('74%')
+  // A software WebGL resize can stall the camera for over a second. That
+  // correctly drops a pending gesture. Start a fresh point on a steady feed.
+  await expect(page.locator('body')).toHaveAttribute('data-mobile-ready', 'true')
   await hand('point', .55, .83)
   await checkTip(.83, .24)
-  await expect(monitor.getByText('Pinch')).toBeVisible()
+  await expect(monitor.getByText('Pinch to adjust')).toBeVisible()
   await hand('pinch', .55, .83)
-  await expect(monitor.locator('strong')).toBeVisible()
-  await expect(monitor.locator('strong')).toHaveText('74%')
+  await expect(monitor).toHaveAttribute('data-grab', 'true')
+  await expect(target.locator('strong')).toHaveText('74%')
   await hand('pinch', .70, .83)
-  await expect(monitor.locator('strong')).toHaveText('35%')
+  await expect(target.locator('strong')).toHaveText('35%')
   await page.screenshot({ path: 'artifacts/fixed-demo/pinch-phone.png' })
   await hand('point', .70, .83)
-  await expect(monitor.getByText('Pinch')).toBeVisible()
+  await expect(monitor.getByText('Pinch to adjust')).toBeVisible()
   await expect(reverb).toContainText('35%')
   await expect(volume).toHaveValue(held)
   await button('Reset Deck A FX').click()
   await expect(reverb).toHaveAttribute('aria-pressed', 'false')
+  await hand('gone')
+  await expect(monitor).toBeHidden()
+  await target.click()
+  await expect(reverb).toHaveAttribute('aria-pressed', 'true')
+  await target.click()
+  await expect(reverb).toHaveAttribute('aria-pressed', 'false')
   await button('Stop camera').click()
+  await expect(target).toHaveCount(0)
   await button('Mix tools').click()
   await expect(page.getByLabel('Deck A channel level')).toHaveValue(held)
   await page.getByLabel('Deck A channel level').press('Home')

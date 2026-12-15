@@ -485,22 +485,31 @@
 }
 .cs-mirror:has(.cs-point-surface:not([hidden])) :is(canvas,.cs-coach,.cs-level) { visibility: hidden }
 .cs-tip {
-  position: absolute; left: var(--x); top: var(--y); transform: translate(-50%,-50%);
+  position: absolute; z-index: 3; left: var(--x); top: var(--y); transform: translate(-50%,-50%);
   width: 15px; height: 15px; border-radius: 50%; border: 2px solid #fffdf1;
   box-shadow: 0 0 0 1px #1c171b88, 0 1px 5px #0006;
 }
-.cs-point-surface[data-grab=true] .cs-tip { border-color: #90ffc1; background: #90ffc166 }
-.cs-reverb {
-  position: absolute; bottom: 5%; left: 50%; transform: translateX(-50%); overflow: hidden;
-  display: flex; align-items: center; gap: .6em; padding: .44em .84em .54em; border-radius: .7em;
-  font-size: clamp(10px, 4cqw, 14px); font-variant-numeric: tabular-nums; line-height: 1.1;
-  background: #15120dec; color: var(--ivory); box-shadow: 0 1px 6px #130f0b33;
+.cs-point-surface[data-ready=true] .cs-tip { border-color: #90ffc1 }
+.cs-point-surface[data-grab=true] .cs-tip { background: #90ffc18c }
+.cs-point-surface em {
+  display: none; position: absolute; bottom: 5%; left: 50%; transform: translateX(-50%);
+  white-space: nowrap; padding: .36em .72em; border-radius: 1em; background: #15120de8;
+  color: #adffd0; font: 650 clamp(10px, 4cqw, 13px)/1.2 system-ui, sans-serif;
 }
-.cs-point-surface[data-top=true] .cs-reverb { bottom: auto; top: 5% }
-.cs-reverb em { font-style: normal; color: #ffda9c }
-.cs-reverb strong { color: #90ffc1 }
-.cs-reverb div { position: absolute; bottom: 0; left: 0; height: 2px; background: #90ffc1 }
-.cs-point-surface[data-grab=true] em,.cs-point-surface[data-grab=false] strong { display: none }
+.cs-point-surface[data-ready=true][data-grab=false] em { display: block }
+.cs-mirror .cs-reverb {
+  position: absolute; right: 4%; top: 18%; overflow: hidden; z-index: 2;
+  gap: .4em; min-height: 26px; padding: .55em .78em; border-radius: .84em;
+  font-size: clamp(10px, 4cqw, 14px); line-height: 1.1; font-variant-numeric: tabular-nums;
+  background: #191610ed; color: #ffe1aa; box-shadow: inset 0 0 0 1px #ffd18eab, 0 2px 8px #120d0c40;
+}
+.cs-reverb svg { width: 1.22em; height: 1.22em }
+.cs-mirror .cs-reverb[aria-pressed=true] { color: #afffd2; box-shadow: inset 0 0 0 1px #80edb4a3 }
+.cs-point-surface:not([hidden])[data-ready=true][data-grab=false] + .cs-reverb {
+  background: #a2ffca; color: #102a1c; box-shadow: 0 0 0 2px #13251f99, 0 0 12px #a2ffca55;
+}
+.cs-reverb div { position: absolute; bottom: 0; left: 0; height: 3px; background: #90ffc1 }
+.cs-point-surface[data-grab=true]:not([hidden]) + .cs-reverb svg { display: none }
 .cs-coach { pointer-events: none }
 .cs-level { width: 7px; position: absolute; left: 7px; top: 10%; bottom: 20%; background: #181714b0; border-radius: 5px; overflow: hidden }
 .cs-level div { position: absolute; inset: auto 0 0; background: #90ffc1 }

@@ -51,11 +51,11 @@ function Mirror({ vision, mixer, mixing, ready }: { vision: Vision; mixer: Mixer
       {live && ready && deck.loaded && <PointEffects key={mixer.activeDeck} aspect={aspect} mixer={mixer} />}
       {live && ready && mixer.volumeHeld && <div className="cs-level" aria-hidden="true"><div style={{ height: deck.volume + '%' }} /></div>}
       {live && <div className="cs-coach" data-active={holding || (!ready && count > 0)}>
-        <span><i />Deck {mixer.activeDeck.toUpperCase()} · {holding ? 'Engaged' : ready ? 'Open palm' : count ? count === 1 ? 'One palm found' : 'Both palms found' : 'Raise one or both palms'}</span>
-        <small data-held={holding}>
+        <span><i />Deck {mixer.activeDeck.toUpperCase()} · {holding ? 'Engaged' : ready ? deck.loaded ? 'Point one finger' : 'Load a track' : count ? count === 1 ? 'One palm found' : 'Both palms found' : 'Raise one or both palms'}</span>
+        {(!ready || holding) && <small data-held={holding}>
           {holding ? [mixer.volumeHeld && level, mixer.filterHeld && tone].filter(Boolean).join(' · ') :
-            ready ? 'Point for Reverb' : (swapped ? 'R' : 'L') + ' ↕ Volume · ' + (swapped ? 'L' : 'R') + ' ↻ Filter'}
-        </small>
+            (swapped ? 'R' : 'L') + ' ↕ Volume · ' + (swapped ? 'L' : 'R') + ' ↻ Filter'}
+        </small>}
       </div>}
     </div>
   )
@@ -261,7 +261,7 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
         <p>Press Play demo or load your own audio. Tap a platter to choose the deck your hands control. Press the triangle on either deck to play it.</p>
         <p>Choose Start camera on the screen between the speakers to see yourself. Hold one or both open palms steady until the green confirmation. Your camera and audio stay in this tab. Open your {swapped ? 'left' : 'right'} palm toward the camera, then turn your wrist left or right like a dial. Relax your palm to ease the filter back to neutral.</p>
         <p>Raise or lower your open {swapped ? 'right' : 'left'} hand for volume. Relax your fingers to keep the level. Reopen anywhere to pick it up again. If the controls feel reversed, use Swap hands in Mix tools.</p>
-        <p>Point with one index finger until the ring appears. Pinch your thumb and index finger together to add Reverb to the highlighted deck. Lift the pinch for more, lower it for less. Release to keep the setting. Tap Reset FX to clear it. Other effects are available on the desk and in Mix tools.</p>
+        <p>Look for Reverb on the right of the camera view. Point one index finger anywhere in the picture. When the target turns green, pinch thumb and index together to add Reverb to the highlighted deck. Lift the pinch for more, lower it for less. Release to keep the setting. Tap Reset FX to clear it. Other effects are available on the desk and in Mix tools.</p>
         <p>Drag any knob or use arrow keys. Double-click or press Enter on a knob to reset. Tap a waveform to seek, slide a platter to jog or tap a pad to toggle its effect.</p>
         <p>Blend starts the incoming track. Grab the fader to finish by hand. Cancel restores your starting mix. Release your hands to follow the new deck.</p>
         <p>Use Mix tools for cues, four-beat loops and tempo. Record saves up to three minutes of master audio per take in this tab.</p>
