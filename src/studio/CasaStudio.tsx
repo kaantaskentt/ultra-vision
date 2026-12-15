@@ -331,6 +331,11 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
             </>}
         </div>
       )}
+      {mixing && !blocked && !problem && !blending && mixer.lateDeck &&
+        <div className="cs-notice"><output>Beats out of step</output>
+          <button className="cs-realign" onClick={mixer.alignBeats}>Align {mixer.lateDeck.toUpperCase()}</button>
+          <button aria-label="Dismiss beat check" onClick={mixer.dismissBeatCheck}><X /></button>
+        </div>}
       {mixing && !blocked && problem && problem !== dismissed &&
         <div className="cs-notice" role="alert">{problem}
           <button aria-label="Dismiss message" onClick={() => {

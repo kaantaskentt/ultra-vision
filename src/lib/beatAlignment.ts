@@ -25,7 +25,9 @@ type Grid = {
 
 // Media clocks may advance a little while a browser decodes the seek. Measure
 // that residual once. A short, bounded rate trim avoids a second audible seek.
-export function settleBeatStart(source: HTMLAudioElement, target: HTMLAudioElement, lead: Grid, follow: Grid) {
+export function settleBeatStart(source: HTMLAudioElement, target: HTMLAudioElement, lead: Grid, follow: Grid,
+  onChecked?: (needsAlignment: boolean) => void,
+) {
   const rate = target.playbackRate
   let applied: number | null = null
   let timer: ReturnType<typeof setTimeout>
@@ -33,10 +35,13 @@ export function settleBeatStart(source: HTMLAudioElement, target: HTMLAudioEleme
     time: audio.currentTime, bpm: grid.bpm ?? 0,
     offset: grid.authoredBarOffsetSeconds ?? grid.beats[0]?.timeSeconds ?? 0,
   })
-  function stop() {
-    clearTimeout(timer)
+  function restoreRate() {
     if (applied !== null && target.playbackRate === applied) target.playbackRate = rate
     applied = null
+  }
+  function stop() {
+    clearTimeout(timer)
+    restoreRate()
     for (const audio of [source, target]) {
       audio.removeEventListener('seeking', stop)
       audio.removeEventListener('pause', stop)
@@ -44,8 +49,29 @@ export function settleBeatStart(source: HTMLAudioElement, target: HTMLAudioEleme
     }
   }
   const readings: number[] = []
+  function verify() {
+    restoreRate()
+    if (!onChecked) return stop()
+    // Recheck once after the decoder has settled. Never chase a late
+    // restart with repeated seeks or a rate change on the leading deck.
+    const residuals: number[] = []
+    function check() {
+      if (source.paused || target.paused || source.seeking || target.seeking || target.playbackRate !== rate) return stop()
+      const position = alignedBeatTime(clock(source, lead), clock(target, follow), target.duration)
+      if (position === null) return stop()
+      residuals.push((position - target.currentTime) / rate)
+      if (residuals.length < 3) {
+        timer = setTimeout(check, 80)
+        return
+      }
+      stop()
+      onChecked?.(residuals.every(offset => Math.abs(offset) > .040))
+    }
+    timer = setTimeout(check, 850)
+  }
   function sample() {
-    if (source.paused || target.paused || source.seeking || target.seeking || target.playbackRate !== rate) return stop()
+    if (source.paused || target.paused || target.playbackRate !== rate) return stop()
+    if (source.seeking || target.seeking) return verify()
     const position = alignedBeatTime(clock(source, lead), clock(target, follow), target.duration)
     if (position === null) return stop()
     readings.push(position - target.currentTime)
@@ -54,13 +80,13 @@ export function settleBeatStart(source: HTMLAudioElement, target: HTMLAudioEleme
       return
     }
     const [min, drift, max] = readings.sort((a, b) => a - b)
-    if (max - min > .025 || Math.abs(drift) < .010 || Math.abs(drift) > .065) return stop()
+    if (max - min > .025 || Math.abs(drift) < .010 || Math.abs(drift) > .065) return verify()
     const delta = Math.sign(drift) * .02
     const next = rate + delta
-    if (next < .8 || next > 1.2) return stop()
+    if (next < .8 || next > 1.2) return verify()
     target.playbackRate = next
     applied = target.playbackRate
-    timer = setTimeout(stop, Math.min(2000, Math.abs(drift / delta) * 1000))
+    timer = setTimeout(verify, Math.min(2000, Math.abs(drift / delta) * 1000))
   }
   // The initial seek is ours. Any subsequent jog takes precedence.
   for (const audio of [source, target]) audio.addEventListener('pause', stop)

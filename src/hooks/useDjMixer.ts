@@ -470,6 +470,8 @@ export function useDjMixer(studio = false) {
   const [gestureReleaseRequired, setGestureReleaseRequired] = useState(false)
   const [demoLoading, setDemoLoading] = useState(false)
   const [bpmSync, setBpmSync] = useState<BpmSyncSnapshot | null>(null)
+  const [lateDeck, setLateDeck] = useState<DeckId | null>(null)
+  const cancelBeatCheck = useRef<(() => void) | null>(null)
   const [bpmSyncMessage, setBpmSyncMessage] = useState(
     'The playing deck leads. Click again to restore both original tempos.',
   )
@@ -2054,6 +2056,8 @@ export function useDjMixer(studio = false) {
   const toggleBpmSync = useCallback(() => syncDeck(), [syncDeck])
 
   const alignBeats = useCallback(() => {
+    cancelBeatCheck.current?.()
+    setLateDeck(null)
     const snapshot = bpmSyncRef.current
     if (!snapshot) { setBpmSyncMessage('Match BPM first, then align the beats.'); return false }
     const source = decksRef.current[snapshot.masterId]
@@ -2081,13 +2085,22 @@ export function useDjMixer(studio = false) {
         targetAudio.currentTime = time
         patchDeck(snapshot.targetId, { currentTime: time })
       }
-      setBpmSyncMessage(`${deckLabel(snapshot.targetId)} beat aligned once · listen and nudge if needed`)
+      if (studio) {
+        setBpmSyncMessage(deckLabel(snapshot.targetId) + ' tempo matched · Listen for the beat')
+        cancelBeatCheck.current = settleBeatStart(sourceAudio, targetAudio, source, target, needsAlignment => {
+          if (snapshot !== bpmSyncRef.current) return
+          setLateDeck(needsAlignment ? snapshot.targetId : null)
+          setBpmSyncMessage(deckLabel(snapshot.targetId) + (needsAlignment ? ' off beat · Tap Align to retry' : ' aligned · Tempo matched'))
+        })
+      } else {
+        setBpmSyncMessage(`${deckLabel(snapshot.targetId)} beat aligned once · listen and nudge if needed`)
+      }
       return true
     } catch {
       setBpmSyncMessage('This track cannot seek yet. Wait for it to load and retry.')
       return false
     }
-  }, [patchDeck])
+  }, [patchDeck, studio])
 
   // Run once per transport start or new sync pair. A manual jog remains
   // authoritative afterwards, and the lead deck never moves.
@@ -2097,12 +2110,8 @@ export function useDjMixer(studio = false) {
       setBpmSyncMessage(deckLabel(bpmSync.targetId) + ' tempo matched · Play both to align')
       return
     }
-    if (!alignBeats()) return
-    const source = audioElementsRef.current[bpmSync.masterId]!
-    const target = audioElementsRef.current[bpmSync.targetId]!
-    const sourceDeck = decksRef.current[bpmSync.masterId]
-    const targetDeck = decksRef.current[bpmSync.targetId]
-    return settleBeatStart(source, target, sourceDeck, targetDeck)
+    alignBeats()
+    return () => cancelBeatCheck.current?.()
   }, [studio, bpmSync, decks.a.playing, decks.b.playing, alignBeats])
 
   const resetControl = useCallback(
@@ -2912,6 +2921,8 @@ export function useDjMixer(studio = false) {
     filterHeld: handFilterGesturesRef.current[activeDeck].phase === 'armed',
     gestureEngaged: gesturePhase === 'armed',
     demoLoading,
+    lateDeck: bpmSync && decks.a.playing && decks.b.playing ? lateDeck : null,
+    dismissBeatCheck: () => { setLateDeck(null); setBpmSyncMessage('Tempo matched · Align in Mix tools') },
     bpmSyncActive: Boolean(bpmSync),
     bpmSyncMessage,
     bpmSyncMaster: bpmSync?.masterId ?? null,

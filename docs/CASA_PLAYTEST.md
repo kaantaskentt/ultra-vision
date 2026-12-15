@@ -6,7 +6,7 @@ Use the bundled tracks. Turn your speakers down before pressing Play. A mouse or
 
 1. Enter the studio and start the music. Try making Deck A a little quieter. Can you hear and see what changed?
 2. Match B’s tempo to A with **Sync** on B. Listen to what happens as you **Blend** into B. Try a second blend and move the crossfader partway through to finish it by hand.
-3. With B playing, press **Sync** on A and start A. Listen for the kick drums lining up. Tap **Bass** on A, bring A into the mix, then cut the bass on B and restore it on A. Try a gentler setting in **Mix tools**.
+3. With B playing, press **Sync** on A and start A. Listen for the kick drums lining up. If the timing check flags a mismatch, tap **Align A** before bringing A in. Tap **Bass** on A, bring A into the mix, then cut the bass on B and restore it on A. Try a gentler setting in **Mix tools**.
 4. Pause both decks and resume. Try turning Reverb on and off. If you have trouble finding a control, make a note of where you looked first.
 
 ## Optional hand controls

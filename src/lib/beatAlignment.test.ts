@@ -57,3 +57,35 @@ it('trims a stable seek delay briefly and hands the clock back immediately on a 
     vi.useRealTimers()
   }
 })
+
+it('offers a retry for a late decoder without seeking again, and cancels the check on a manual jog', () => {
+  vi.useFakeTimers()
+  try {
+    const grid = { bpm: 120, authoredBarOffsetSeconds: 0, beats: [] }
+    const audio = (time: number) => Object.assign(new EventTarget(), {
+      currentTime: time, duration: 180, paused: false, seeking: false, playbackRate: 1,
+    }) as HTMLAudioElement
+    const lead = audio(10)
+    const target = audio(2)
+    const checked = vi.fn()
+    settleBeatStart(lead, target, grid, grid, checked)
+    vi.advanceTimersByTime(500)
+    target.currentTime = 1.9
+    vi.advanceTimersByTime(1100)
+    expect(checked).toHaveBeenCalledWith(true)
+    expect(target.currentTime).toBe(1.9)
+    expect(target.playbackRate).toBe(1)
+    target.currentTime = 2
+    settleBeatStart(lead, target, grid, grid, checked)
+    vi.advanceTimersByTime(1500)
+    expect(checked).toHaveBeenLastCalledWith(false)
+    settleBeatStart(lead, target, grid, grid, checked)
+    vi.advanceTimersByTime(600)
+    target.dispatchEvent(new Event('seeking'))
+    vi.advanceTimersByTime(1100)
+    expect(checked).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    vi.useRealTimers()
+  }
+})

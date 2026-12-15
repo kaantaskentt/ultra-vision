@@ -635,6 +635,10 @@
   border-radius: 18px; padding: 7px 7px 7px 15px; line-height: 1.4; font-size: 13px;
 }
 .cs-notice button { background: #fff2; width: 38px; height: 38px; flex: none; border-radius: 50% }
+.cs-notice .cs-realign { width: auto; background: #ffde9a; color: #21170d; padding: 0 12px; border-radius: 12px; font-weight: 700 }
+@media (min-width: 1024px) and (min-height: 620px) {
+  .cs-notice:has(.cs-realign) { left: max(18px, env(safe-area-inset-left)); transform: none }
+}
 .cs-notice svg { width: 16px }
 .cs-pickup {
   position: absolute; inset: 3px 6px auto; height: 4px; background: #90ffc1;
