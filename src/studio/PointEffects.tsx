@@ -1,46 +1,49 @@
-import { useEffect, useRef, useState } from 'react'
-import { createAirDwellState, transitionAirDwell } from '../lib/airTarget'
-import type { HandSummary } from '../lib/vision'
+import { useLayoutEffect, useRef } from 'react'
 import type { Mixer } from './Console'
+import { POINT_SETTLE_MS, trackReverb, type ReverbPose } from './reverbGesture'
 
-const zones = ['delay', 'reverb', 'off'] as const
-type Zone = typeof zones[number]
-
-// The overlay has the same aspect ratio and object-fit as the video. Hand
-// coordinates are already mirrored. Sample only on fresh camera frames.
-export function PointEffects({ pointer, aspect, mixer }: {
-  pointer: HandSummary | null; aspect: number; mixer: Mixer
-}) {
+export function PointEffects({ aspect, mixer }: { aspect: number; mixer: Mixer }) {
   const deck = mixer.activeDeck
-  const { selected, pending } = mixer.effects[deck]
-  const { toggleEffect, resetEffect } = mixer
-  const [dwell, setDwell] = useState(createAirDwellState<Zone>)
-  const last = useRef({ state: dwell, at: 0, label: '' })
+  const fx = mixer.effects[deck]
+  const { studioPointRef, toggleEffect, setEffectAmount } = mixer
+  const last = useRef<ReverbPose | null>(null)
+  const surface = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    const now = performance.now()
-    const x = pointer?.pointerX ?? -1
-    const y = pointer?.pointerY ?? -1
-    const target = x >= 0 && x < 1 && y >= 0 && y <= 0.43 ? zones[Math.floor(x * 3)] : null
-    const previous = last.current
-    const restart = now - previous.at > 260 || pointer?.label !== previous.label
-    const { state, activate } = transitionAirDwell(restart ? createAirDwellState<Zone>() : previous.state,
-      { enabled: !!pointer, target, now, x, y })
-    last.current = { state, at: now, label: pointer?.label ?? '' }
-    if (target || previous.state.target) setDwell(state)
-    if (!activate || pending) return
-    if (activate === 'off') resetEffect(deck)
-    else if (selected !== activate) void toggleEffect(deck, activate)
-  }, [pointer, deck, pending, selected, resetEffect, toggleEffect])
+  // Render the tip from the very same mirrored sample used for audio, rather
+  // than the slower diagnostic UI. The surface matches video object-fit: contain.
+  useLayoutEffect(() => {
+    const view = surface.current!
+    studioPointRef.current = (hands, now) => {
+      const previous = last.current
+      const pose = trackReverb(previous, hands, now, fx.amount)
+      last.current = pose
+      if (!pose) {
+        if (previous) view.hidden = true
+        return null
+      }
+      const hand = hands[pose.slot]!
+      view.hidden = now - pose.since < POINT_SETTLE_MS
+      view.style.setProperty('--x', hand.pointerX * 100 + '%')
+      view.style.setProperty('--y', hand.pointerY * 100 + '%')
+      view.dataset.top = String(hand.pointerY > 0.65)
+      view.dataset.grab = String(!!pose.grab)
+      if (pose.grab && !fx.pending) {
+        if (!previous?.grab && fx.selected !== 'reverb') void toggleEffect(deck, 'reverb')
+        else if (fx.selected === 'reverb' && fx.amount !== pose.amount) setEffectAmount(deck, pose.amount)
+      }
+      return pose.slot
+    }
+    return () => { studioPointRef.current = null }
+  }, [deck, fx, studioPointRef, toggleEffect, setEffectAmount])
 
-  if (!pointer) return null
-  return <div className="cs-point-surface" aria-hidden="true" style={{ width: 'min(100%, ' + aspect * 100 + 'cqh)', aspectRatio: aspect }}>
-    <div className="cs-point-options">
-      {zones.map(zone => <b key={zone} data-target={dwell.target === zone} data-on={selected === zone}>
-        {zone}
-        {dwell.target === zone && <em style={{ transform: 'scaleX(' + dwell.progress + ')' }} />}
-      </b>)}
+  return <div ref={surface} hidden className="cs-point-surface" aria-hidden="true"
+    style={{ width: 'min(100%, ' + aspect * 100 + 'cqh)', aspectRatio: aspect }}>
+    <div className="cs-tip" />
+    <div className="cs-reverb">
+      <b>Reverb</b>
+      <strong>{fx.error ? 'Retry' : fx.pending ? '…' : fx.amount + '%'}</strong>
+      <em>Pinch</em>
+      {fx.selected === 'reverb' && <div style={{ width: fx.amount + '%' }} />}
     </div>
-    <div className="cs-tip" style={{ left: pointer.pointerX * 100 + '%', top: pointer.pointerY * 100 + '%' }} />
   </div>
 }

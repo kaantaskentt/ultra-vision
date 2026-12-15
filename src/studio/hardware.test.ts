@@ -104,3 +104,18 @@ it('pauses on context loss and redraws on recovery', () => {
   expect(render).toHaveBeenCalledOnce()
   hardware.dispose()
 })
+
+it('skips meter and clock redraws in reduced motion but still shows knob changes', () => {
+  const { hardware, mixer, tick, motion } = setup()
+  motion.matches = true
+  hardware.update(mixer, false)
+  tick(10)
+  const a = { ...mixer.decks.a, audioLevel: 48, currentTime: 0.2 }
+  hardware.update({ ...mixer, decks: { ...mixer.decks, a } }, false)
+  tick(60)
+  expect(render).toHaveBeenCalledOnce()
+  hardware.update({ ...mixer, decks: { ...mixer.decks, a: { ...a, volume: 42 } } }, false)
+  tick(110)
+  expect(render).toHaveBeenCalledTimes(2)
+  hardware.dispose()
+})

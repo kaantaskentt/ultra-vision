@@ -23,6 +23,7 @@ export type BundledDemoTrack = {
 }
 
 export type BundledDemoLoadOptions = {
+  studio?: boolean
   fetcher?: typeof fetch
   signal?: AbortSignal
 }
@@ -97,6 +98,25 @@ export async function loadBundledDemoTracks(
 ): Promise<[BundledDemoTrack, BundledDemoTrack]> {
   throwIfAborted(options.signal)
   const fetcher = options.fetcher ?? fetch
+  if (import.meta.env.DEV && options.studio) {
+    const readDeck = async (id: string): Promise<BundledDemoTrack | null> => {
+      const response = await fetcher('/__casa_local/' + id, {
+        headers: { 'X-Casa-Set': '1' }, signal: options.signal, mode: 'same-origin', cache: 'no-store',
+      })
+      if (response.status === 204) return null
+      const blob = await response.blob()
+      if (!response.ok || !blob.size || blob.type !== 'audio/mpeg') throw Error('Local studio track unavailable')
+      const title = decodeURIComponent(response.headers.get('X-Casa-Title') ?? '')
+      return {
+        title, file: new File([blob], title + '.mp3', { type: blob.type }),
+        bpm: Number(response.headers.get('X-Casa-BPM')), beatsPerBar: 4,
+        firstBarSeconds: Number(response.headers.get('X-Casa-Offset')), overview: [],
+      }
+    }
+    const [a, b] = await Promise.all([readDeck('a'), readDeck('b')])
+    if (a && b) return [a, b]
+    if (a || b) throw Error('Incomplete local set')
+  }
   const [deckA, deckB] = await Promise.all(
     BUNDLED_DEMO_ASSETS.map((asset) =>
       loadBundledDemoAsset(asset, fetcher, options.signal),

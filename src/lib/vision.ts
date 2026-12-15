@@ -38,6 +38,7 @@ export type HandSummary = {
   y: number
   pointerX: number
   pointerY: number
+  pinch?: { gap: number; reach: number; y: number }
   wristAngle: number
   /** Wrist height stays independent of palm rotation and finger articulation. */
   controlY?: number
@@ -212,6 +213,10 @@ export function summarizeHands(result: HandLandmarkerResult, aspectRatio = 1): H
     const wrist = landmarks[0]
     const middle = landmarks[9]
     const indexTip = landmarks[8]
+    const thumb = landmarks[4]
+    const span = (a: NormalizedLandmark, b: NormalizedLandmark) =>
+      Math.hypot((a.x - b.x) * aspectRatio, a.y - b.y)
+    const palm = Math.max(span(wrist, middle), 0.04)
     const wristAngle = Math.atan2(middle.y - wrist.y, (wrist.x - middle.x) * aspectRatio)
 
     return {
@@ -223,6 +228,11 @@ export function summarizeHands(result: HandLandmarkerResult, aspectRatio = 1): H
       y: middle.y,
       pointerX: 1 - indexTip.x,
       pointerY: indexTip.y,
+      pinch: {
+        gap: span(thumb, indexTip) / palm,
+        reach: span(wrist, indexTip) / palm,
+        y: (thumb.y + indexTip.y) / 2,
+      },
       wristAngle,
       controlY: wrist.y,
     }

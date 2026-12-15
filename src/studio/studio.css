@@ -483,15 +483,24 @@
   position: absolute; inset: 0; margin: auto; pointer-events: none;
   height: auto; max-height: 100%; align-self: center;
 }
-.cs-point-options { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); height: 43% }
-.cs-point-options b {
-  position: relative; display: grid; place-items: center; margin: 1px; overflow: hidden;
-  text-transform: capitalize; color: var(--ivory); background: #161513b8; border-radius: 7px; font-size: clamp(9px,4.3cqw,15px)
+.cs-mirror:has(.cs-point-surface:not([hidden])) :is(canvas,.cs-coach,.cs-level) { visibility: hidden }
+.cs-tip {
+  position: absolute; left: var(--x); top: var(--y); transform: translate(-50%,-50%);
+  width: 15px; height: 15px; border-radius: 50%; border: 2px solid #fffdf1;
+  box-shadow: 0 0 0 1px #1c171b88, 0 1px 5px #0006;
 }
-.cs-point-options b[data-on=true] { color: #90ffc1; box-shadow: inset 0 0 0 1px currentColor }
-.cs-point-options b[data-target=true] { background: #0b2429ce; box-shadow: inset 0 0 0 2px #a5ebff }
-.cs-point-options em { position: absolute; bottom: 1px; left: 0; height: 5px; width: 100%; background: #90ffc1; transform-origin: left }
-.cs-tip { position: absolute; transform: translate(-50%,-50%); width: 13px; height: 13px; border-radius: 100%; border: 2px solid white; box-shadow: 0 0 2px 1px #141010 }
+.cs-point-surface[data-grab=true] .cs-tip { border-color: #90ffc1; background: #90ffc166 }
+.cs-reverb {
+  position: absolute; bottom: 5%; left: 50%; transform: translateX(-50%); overflow: hidden;
+  display: flex; align-items: center; gap: .6em; padding: .44em .84em .54em; border-radius: .7em;
+  font-size: clamp(10px, 4cqw, 14px); font-variant-numeric: tabular-nums; line-height: 1.1;
+  background: #15120dec; color: var(--ivory); box-shadow: 0 1px 6px #130f0b33;
+}
+.cs-point-surface[data-top=true] .cs-reverb { bottom: auto; top: 5% }
+.cs-reverb em { font-style: normal; color: #ffda9c }
+.cs-reverb strong { color: #90ffc1 }
+.cs-reverb div { position: absolute; bottom: 0; left: 0; height: 2px; background: #90ffc1 }
+.cs-point-surface[data-grab=true] em,.cs-point-surface[data-grab=false] strong { display: none }
 .cs-coach { pointer-events: none }
 .cs-level { width: 7px; position: absolute; left: 7px; top: 10%; bottom: 20%; background: #181714b0; border-radius: 5px; overflow: hidden }
 .cs-level div { position: absolute; inset: auto 0 0; background: #90ffc1 }
@@ -509,6 +518,5 @@
   .cs-manual-level { margin-top: 0; font-size: 12px }
   .cs-coach small[data-held=true] { display: block; font-size: 10px; padding: 2px 4px }
   .cs-coach:has(small[data-held=true]) span { display: none }
-  .cs-point-options b { font-size: 9px }
   .cs-tip { height: 8px; width: 8px; border-width: 1px }
 }

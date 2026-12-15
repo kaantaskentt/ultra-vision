@@ -144,6 +144,9 @@ test('fixed demo follows the audible deck, takes over a blend and records on mob
 })
 
 test('Casa wrist pickup and fingertip FX follow simulated hand landmarks', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
   // Deliberately scripted landmarks for motions the static open-palm fixture cannot do.
   await page.route('**/vision_bundle-*.js', route => route.fulfill({
     contentType: 'application/javascript',
@@ -161,8 +164,9 @@ test('Casa wrist pickup and fingertip FX follow simulated hand landmarks', async
             const xx = index === 5 ? 1 - Number(x) : .5
             points[index] = {x: xx, y: wrist - .12, z: 0}
             points[index+1] = {x: xx, y: wrist - .19, z: 0}
-            points[index+3] = {x: xx, y: pose === 'open' || index === 5 ? wrist - .31 : wrist - .10, z: 0}
+            points[index+3] = {x: xx, y: pose === 'open' || index === 5 || (pose === 'relax' && index === 9) ? wrist - .31 : wrist - .10, z: 0}
           }
+          if (pose === 'pinch') points[4] = { ...points[8], x: points[8].x + .006 }
           return { handedness: [[{categoryName: 'Right'}]], landmarks: [points] }
         }
       }) }
@@ -189,23 +193,58 @@ test('Casa wrist pickup and fingertip FX follow simulated hand landmarks', async
   await expect(page.locator('.cs-level')).toBeVisible()
   await expect(volume).toHaveValue(held)
   await expect(page.locator('.cs-level')).toBeVisible()
-  await hand('point', .55, .17)
-  await expect(button('Deck A delay')).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('.cs-mirror')).toContainText('Hold for FX')
-  await hand('point', .55, .5)
-  await expect(button('Deck A reverb')).toHaveAttribute('aria-pressed', 'true')
-  await expect(button('Deck A delay')).toHaveAttribute('aria-pressed', 'false')
-  await page.setViewportSize({ width: 390, height: 844 })
-  const geometry = await page.locator('.cs-point-surface').evaluate(surface => {
-    const bounds = surface.getBoundingClientRect()
-    const video = document.querySelector('video')!
-    return { overlay: bounds.width / bounds.height, source: video.videoWidth / video.videoHeight }
-  })
-  expect(geometry.overlay).toBeCloseTo(geometry.source, 1)
-  await hand('point', .55, .83)
-  await expect(page.locator('.cs-point-options b').last()).toHaveAttribute('data-target', 'true')
-  await expect(button('Deck A reverb')).toHaveAttribute('aria-pressed', 'false')
+  await hand('relax', .63)
+  await expect(page.locator('.cs-level')).toHaveCount(0)
   await expect(volume).toHaveValue(held)
+  const reverb = button('Deck A reverb')
+  const monitor = page.locator('.cs-point-surface')
+  async function checkTip(x: number, y: number) {
+    await expect(monitor).toBeVisible()
+    await expect.poll(() => monitor.evaluate((surface, target) => {
+      const bounds = surface.getBoundingClientRect()
+      const video = document.querySelector('video')!
+      const tip = surface.querySelector('.cs-tip')!.getBoundingClientRect()
+      const frame = video.getBoundingClientRect()
+      const scale = Math.min(frame.width / video.videoWidth, frame.height / video.videoHeight)
+      const width = video.videoWidth * scale
+      const height = video.videoHeight * scale
+      return Math.max(Math.abs(bounds.width - width), Math.abs(bounds.height - height),
+        Math.abs(tip.left + tip.width / 2 - (frame.left + (frame.width - width) / 2 + target.x * width)),
+        Math.abs(tip.top + tip.height / 2 - (frame.top + (frame.height - height) / 2 + target.y * height)))
+    }, { x, y })).toBeLessThan(1)
+  }
+  await hand('point', .55, .17)
+  await checkTip(.17, .24)
+  await expect(monitor.getByText('Pinch')).toBeVisible()
+  await page.waitForTimeout(850)
+  await expect(reverb).toHaveAttribute('aria-pressed', 'false')
+  await expect(button('Deck A delay')).toHaveAttribute('aria-pressed', 'false')
+  await hand('pinch', .55, .17)
+  await expect(reverb).toHaveAttribute('aria-pressed', 'true')
+  await expect(monitor.locator('strong')).toHaveText('35%')
+  await hand('pinch', .4, .17)
+  await expect(monitor.locator('strong')).toHaveText('74%')
+  await expect(volume).toHaveValue(held)
+  await page.screenshot({ path: 'artifacts/fixed-demo/pinch-desktop.png' })
+  await hand('gone')
+  await expect(monitor).toBeHidden()
+  await expect(reverb).toContainText('74%')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await hand('point', .55, .83)
+  await checkTip(.83, .24)
+  await expect(monitor.getByText('Pinch')).toBeVisible()
+  await hand('pinch', .55, .83)
+  await expect(monitor.locator('strong')).toBeVisible()
+  await expect(monitor.locator('strong')).toHaveText('74%')
+  await hand('pinch', .70, .83)
+  await expect(monitor.locator('strong')).toHaveText('35%')
+  await page.screenshot({ path: 'artifacts/fixed-demo/pinch-phone.png' })
+  await hand('point', .70, .83)
+  await expect(monitor.getByText('Pinch')).toBeVisible()
+  await expect(reverb).toContainText('35%')
+  await expect(volume).toHaveValue(held)
+  await button('Reset Deck A FX').click()
+  await expect(reverb).toHaveAttribute('aria-pressed', 'false')
   await button('Stop camera').click()
   await button('Mix tools').click()
   await expect(page.getByLabel('Deck A channel level')).toHaveValue(held)
@@ -213,4 +252,5 @@ test('Casa wrist pickup and fingertip FX follow simulated hand landmarks', async
   await expect(volume).toHaveValue('0')
   await page.getByLabel('Deck A effect', { exact: true }).selectOption('phaser')
   await expect(page.getByLabel('Deck A effect', { exact: true })).toHaveValue('phaser')
+  expect(errors).toEqual([])
 })

@@ -128,7 +128,7 @@ function Deck({ id, mixer }: ChannelProps) {
       <div className="cs-pads">
         {effects.map(effect => (
           <button key={effect} aria-label={name + ' ' + effect} disabled={!deck.loaded || fx.pending}
-            aria-pressed={fx.selected === effect} onClick={() => void mixer.toggleEffect(id, effect)}>{effect}</button>
+            aria-pressed={fx.selected === effect} onClick={() => void mixer.toggleEffect(id, effect)}>{effect === 'reverb' && fx.selected === effect ? 'Rev ' + fx.amount + '%' : effect}</button>
         ))}
       </div>
     </section>

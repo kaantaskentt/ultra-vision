@@ -534,6 +534,7 @@ export function useDjMixer(studio = false) {
     b: { volume: null, filter: null },
   })
   const handAssignmentRef = useRef<HandAssignmentState>(createHandAssignmentState())
+  const studioPointRef = useRef<((hands: typeof trackedHandsRef.current, now: number) => 'left' | 'right' | null) | null>(null)
   const trackedHandsRef = useRef<{ left: HandSummary | null; right: HandSummary | null }>({ left: null, right: null })
   const performanceAudioReadyRef = useRef(false)
   const airMixGenerationRef = useRef(0)
@@ -2117,6 +2118,7 @@ export function useDjMixer(studio = false) {
       const { loadBundledDemoTracks } = await import('../lib/bundledDemo')
       if (generation.signal.aborted) return false
       const [deckA, deckB] = await loadBundledDemoTracks({
+        studio,
         signal: generation.signal,
       })
       if (generation.signal.aborted) return false
@@ -2171,7 +2173,7 @@ export function useDjMixer(studio = false) {
         setDemoLoading(false)
       }
     }
-  }, [loadFile, resetMix])
+  }, [loadFile, resetMix, studio])
 
   const tapTempo = useCallback(
     (id: DeckId) => {
@@ -2308,8 +2310,11 @@ export function useDjMixer(studio = false) {
       trackedHandsRef.current = { left: assignment.left, right: assignment.right }
       const deck = activeDeckRef.current
       const swapped = performanceHandsSwappedRef.current
-      const volumeHand = swapped ? assignment.right : assignment.left
-      const filterHand = swapped ? assignment.left : assignment.right
+      const reserved = studio ? studioPointRef.current?.(trackedHandsRef.current, now) : null
+      const left = reserved === 'left' ? null : assignment.left
+      const right = reserved === 'right' ? null : assignment.right
+      const volumeHand = swapped ? right : left
+      const filterHand = swapped ? left : right
       const enabled = performanceControlsRef.current
       const manual = manualHandLocksRef.current
       const readings = handReadingsRef.current[deck]
@@ -2335,8 +2340,10 @@ export function useDjMixer(studio = false) {
       updateManualLock('filter', filterHand)
       const pickup = handPositionGesturesRef.current[deck]
       const filterState = handFilterGesturesRef.current[deck]
-      const volumeOpen = enabled.volume && manual.volume === null && isMixingHand(volumeHand, !!pickup)
-      const filterOpen = enabled.filter && manual.filter === null && isMixingHand(filterHand, filterState.phase === 'armed')
+      // Casa releases as soon as the palm relaxes to two extended fingers.
+      // The original room retains its more permissive hold threshold.
+      const volumeOpen = enabled.volume && manual.volume === null && isMixingHand(volumeHand, !studio && !!pickup)
+      const filterOpen = enabled.filter && manual.filter === null && isMixingHand(filterHand, !studio && filterState.phase === 'armed')
 
       if (!volumeOpen || !volumeHand) {
         handPositionGesturesRef.current[deck] = null
@@ -2389,7 +2396,7 @@ export function useDjMixer(studio = false) {
         }
       }
 
-      const anyOpen = Boolean(volumeOpen || filterOpen)
+      const anyOpen = Boolean(volumeOpen || filterOpen || reserved)
       gestureEngagedRef.current = anyOpen
       setGesturePhase(anyOpen ? 'armed' : 'locked')
       if (now - lastGestureUpdateAtRef.current >= 80) {
@@ -2821,6 +2828,7 @@ export function useDjMixer(studio = false) {
     performanceHandsSwapped,
     gestureSensitivity,
     setGestureSensitivity,
+    studioPointRef,
     trackedHands: trackedHandsRef.current,
     performanceAudioReady,
     airMix,

@@ -9,6 +9,28 @@ function audioResponse(content: string, type = 'audio/mpeg') {
 }
 
 describe('bundled demo loader', () => {
+  it('loads an opt-in local studio pair with independent bar metadata and no stock waveforms', async () => {
+    const fetcher = vi.fn<typeof fetch>(async input => {
+      const response = audioResponse('track')
+      response.headers.set('X-Casa-Title', 'Local%20' + String(input).slice(-1))
+      response.headers.set('X-Casa-BPM', '128')
+      response.headers.set('X-Casa-Offset', '0.125')
+      return response
+    })
+    const pair = await loadBundledDemoTracks({ studio: true, fetcher })
+    expect(pair.map(track => track.file.name)).toEqual(['Local a.mp3', 'Local b.mp3'])
+    expect(pair[0]).toMatchObject({ bpm: 128, firstBarSeconds: .125, overview: [] })
+    expect(fetcher.mock.calls[0][1]).toMatchObject({ mode: 'same-origin', cache: 'no-store' })
+  })
+
+  it('uses stock demos only for an unconfigured studio and rejects broken local audio', async () => {
+    const fetcher = vi.fn<typeof fetch>(async input => String(input).includes('__casa_local')
+      ? new Response(null, { status: 204 }) : audioResponse('stock'))
+    expect((await loadBundledDemoTracks({ studio: true, fetcher }))[0].title).toBe('Neon Pulse')
+    await expect(loadBundledDemoTracks({ studio: true, fetcher: async () => audioResponse('html', 'text/html') }))
+      .rejects.toThrow('Local studio track unavailable')
+  })
+
   it('loads the two fixed same-origin MP3 assets as mix-ready Files', async () => {
     const signal = new AbortController().signal
     const fetcher = vi.fn<typeof fetch>(async (input) => {

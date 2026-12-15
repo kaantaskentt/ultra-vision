@@ -265,7 +265,15 @@ export function buildHardware(canvas: HTMLCanvasElement, context: WebGL2Renderin
         moving = entering
         resize()
       }
-      const changed = !mixer || mixer.crossfader !== next.crossfader || mixer.decks !== next.decks
+      // Meter and clock updates do not move the hardware. In reduced motion
+      // avoid spending a frame on them while the camera is tracking a pinch.
+      const changed = !mixer || mixer.crossfader !== next.crossfader || decks.some(({ id }) => {
+        const before = mixer.decks[id]
+        const after = next.decks[id]
+        return before.volume !== after.volume || before.filter !== after.filter ||
+          effectiveDeckBpm(before) !== effectiveDeckBpm(after) ||
+          (!motion.matches && (before.playing !== after.playing || before.currentTime !== after.currentTime))
+      })
       mixer = next
       if (changed) requestDraw()
     },
