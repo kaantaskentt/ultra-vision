@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dialAxis, jogSeconds, clock, dialAngle, dragDial, filterLabel, scopePath } from './controls'
+import { dialAxis, jogSeconds, clock, dialAngle, dragDial, filterLabel, scopePath, mixReadiness, soloPosition, beatPosition } from './controls'
 
 describe('Casa controller', () => {
   it('matches the physical dial to the bipolar filter', () => {
@@ -33,4 +33,28 @@ describe('Casa controller', () => {
     expect(path.match(/M/g)).toHaveLength(160)
     expect(path).toContain('M0.0 12v12.0v-24.0')
   })
+})
+
+it('protects silent takes without blocking quiet music or changing deliberate blends', () => {
+  const off = { playing: false, volume: 82 }
+  const on = { playing: true, volume: 82 }
+  const muted = { playing: true, volume: 0 }
+  expect(mixReadiness(off, off, 0)).toBe('paused')
+  expect(mixReadiness(muted, off, 0)).toBe('volume')
+  expect(mixReadiness(on, off, 100)).toBe('fade-a')
+  expect(mixReadiness(muted, on, -100)).toBe('fade-b')
+  expect(mixReadiness(on, on, -100)).toBe('ready')
+  expect(mixReadiness(off, on, -42)).toBe('ready')
+  expect(soloPosition('b', -100)).toBe(100)
+  expect(soloPosition('a', 100)).toBe(-100)
+  expect(soloPosition('b', -42)).toBe(-42)
+})
+
+it('counts beats from the audio clock with an offset and no guessed grid', () => {
+  expect(beatPosition(.1, 120, .2)).toBeNull()
+  expect(beatPosition(.2, 120, .2)).toEqual({ bar: 1, step: 1 })
+  expect(beatPosition(2.19, 120, .2)).toEqual({ bar: 1, step: 4 })
+  expect(beatPosition(2.2, 120, .2)).toEqual({ bar: 2, step: 1 })
+  expect(beatPosition(40, null, 0)).toBeNull()
+  expect(beatPosition(40, 120, undefined)).toBeNull()
 })

@@ -39,3 +39,29 @@ export function scopePath(samples: number[]) {
   }
   return path
 }
+
+type Channel = { playing: boolean; volume: number }
+
+// Check routing, not the instantaneous meter. A quiet intro is still recordable.
+export function mixReadiness(a: Channel, b: Channel, fader: number) {
+  if (!a.playing && !b.playing) return 'paused'
+  if ((a.playing && a.volume > 0 && fader < 100) ||
+      (b.playing && b.volume > 0 && fader > -100)) return 'ready'
+  if (a.playing && a.volume > 0) return 'fade-a'
+  if (b.playing && b.volume > 0) return 'fade-b'
+  return 'volume'
+}
+
+export function soloPosition(id: 'a' | 'b', position: number) {
+  if (id === 'a' && position === 100) return -100
+  if (id === 'b' && position === -100) return 100
+  return position
+}
+
+// Audio element time is in source seconds. Sync already changes how quickly
+// that clock runs, so applying the playback rate again would drift.
+export function beatPosition(seconds: number, bpm: number | null, offset: number | undefined) {
+  if (!bpm || offset === undefined || seconds < offset || !Number.isFinite(seconds + bpm + offset)) return null
+  const beat = Math.floor((seconds - offset) * bpm / 60 + 1e-7)
+  return { bar: Math.floor(beat / 4) + 1, step: beat % 4 + 1 }
+}

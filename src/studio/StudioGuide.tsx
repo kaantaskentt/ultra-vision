@@ -1,0 +1,62 @@
+import { useEffect, useRef, useState } from 'react'
+import { ArrowDownUp, ArrowRight, Hand, MousePointer2, RotateCw, X } from 'lucide-react'
+
+const topics = ['Mix', 'Hands', 'Record'] as const
+
+function Illustration({ page, swapped }: { page: number; swapped: boolean }) {
+  if (page === 1) return <div className="cs-lesson-art cs-hands-art" aria-hidden="true">
+    {[false, true].map(right => {
+      const filter = right !== swapped
+      return <div key={String(right)} className={filter ? 'cs-turn' : 'cs-lift'}>
+        <Hand />{filter ? <RotateCw /> : <ArrowDownUp />}
+        <b>{right ? 'Right' : 'Left'} · {filter ? 'Filter' : 'Volume'}</b>
+      </div>
+    })}
+  </div>
+  if (page === 2) return <div className="cs-lesson-art cs-take-art" aria-hidden="true">
+    <span><i /> REC</span><ArrowRight /><span>Preview</span><ArrowRight /><span>Save</span>
+  </div>
+  return <div className="cs-lesson-art cs-blend-art" aria-hidden="true">
+    <b>A</b><div><i><MousePointer2 /></i></div><b>B</b>
+  </div>
+}
+
+export function StudioGuide({ swapped, close }: { swapped: boolean; close: () => void }) {
+  const [page, setPage] = useState(0)
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const el = dialog.current!
+    el.showModal()
+    return () => el.close()
+  }, [])
+  const level = swapped ? 'right' : 'left'
+  const filter = swapped ? 'left' : 'right'
+  const lessons = [
+    [
+      ['Play a track', 'Start the demo or use Load to choose an audio file. Tap a platter to select its deck.'],
+      ['Move between songs', 'Blend starts the next deck and fades it in. For a manual mix, play both tracks and slide the crossfader.'],
+      ['Match the tempo', 'Sync on B matches its BPM to A. Press again to undo. Find cues, loops and beat alignment in Mix tools.'],
+    ],
+    [
+      ['Start camera', 'Hold an open palm steady until the green bar fills. Your camera stays on this device.'],
+      ['Control the selected deck', 'Raise or lower your ' + level + ' palm for volume. Turn your ' + filter + ' wrist for filter. Relax to hold the level and release the filter.'],
+      ['Add Reverb', 'Point anywhere in the camera. Pinch when Reverb turns green. Your ' + level + ' palm now controls depth. Point and pinch again to exit.'],
+    ],
+    [
+      ['Choose what to capture', 'Casa video shows the decks with an optional camera. Choose Audio only for just the music. No microphone is used.'],
+      ['Keep the studio visible', 'Stop to preview your take. Recording ends at three minutes or if you switch tabs.'],
+      ['Save your set', 'Download or share from the preview. This tab holds three takes until you reload or leave Casa.'],
+    ],
+  ]
+  return <dialog ref={dialog} className="cs-sheet cs-lesson" onCancel={close} aria-labelledby="cs-guide-title">
+    <header><h2 id="cs-guide-title">Playing in Casa</h2><button aria-label="Close help" onClick={close}><X /></button></header>
+    <fieldset className="cs-pages" aria-label="Studio guide">
+      {topics.map((topic, i) => <button key={topic} aria-pressed={page === i} onClick={() => setPage(i)}>{topic}</button>)}
+    </fieldset>
+    <Illustration page={page} swapped={swapped} />
+    <ol key={page}>
+      {lessons[page].map(([title, description]) => <li key={title}><b>{title}</b>{description}</li>)}
+    </ol>
+    <button className="cs-primary" onClick={close}>Back to studio</button>
+  </dialog>
+}

@@ -57,7 +57,7 @@
   gap: 9px;
   pointer-events: none;
 }
-.cs-nav > *, .cs-guide, .cs-skip, .cs-help {
+.cs-nav > *, .cs-guide, .cs-skip {
   background: var(--glass) !important;
   box-shadow: inset 0 0 0 1px #ffedd431,0 4px 14px #210d0026;
   backdrop-filter: blur(16px);
@@ -73,13 +73,13 @@
   inset: auto 0 0;
   text-align: center;
   padding: 13vh 0 7vh;
-  background: linear-gradient(transparent,#2917049c);
+  background: linear-gradient(transparent,#291704cf);
   pointer-events: none;
 }
 .cs-welcome h1 {
   font: italic clamp(60px,9vh,110px)/1 Georgia,serif;
   text-shadow: 0 4px 24px #2c0d00a6;
-  margin: 0 0 18px;
+  margin: 0;
   letter-spacing: -.06em;
 }
 .cs-welcome button {
@@ -142,13 +142,6 @@
 }
 .cs-guide button { padding: 8px 14px; color: #251d16; background: var(--ivory); border-radius: 20px; font-weight: 650 }
 .cs-guide .cs-tips { display: flex; align-items: center; gap: 7px }
-.cs-guide p { margin: 0; padding: 10px 16px; white-space: normal; max-width: 90vw }
-.cs-guide:has(p) { flex-wrap: wrap; width: min(95vw,540px); gap: 4px }
-.cs-help { width: min(440px,92vw); color: var(--ivory); padding: 26px; border: 1px solid #947652; line-height: 1.6; user-select: text }
-.cs-help::backdrop { background: #140c076b }
-.cs-help button { float:right }
-.cs-help h2 { margin: 0; font: 32px Georgia,serif }
-
 /* Perspective stage. The tabletop and its front, legs, and raised screen
    have independent planes. The room photograph sits behind the stage. */
 .cs-rig {
@@ -159,6 +152,9 @@
   transition: top var(--move), transform var(--move);
 }
 .cs-table {
+  /* A coplanar 3D parent can win a hit test over its own controls at
+     fractional scales. Only the controls should receive input. */
+  pointer-events: none;
   position: absolute; width: calc(var(--wide) * 1px); height: 650px;
   left: calc(var(--wide) * -.5px); top: -325px;
   transform-style: preserve-3d;
@@ -229,6 +225,7 @@
   box-shadow: inset 0 0 0 2px #050506, 0 3px 2px #131212, 7px 12px 14px #080605dd, 25px 15px 23px -3px #04030080;
 }
 .cs-rig:has(.cs-hardware[data-ready=true]) .cs-dial { box-shadow: 10px 11px 12px -7px #000c }
+.cs-unit :is(button, .cs-dial, .cs-track input, .cs-fader input) { pointer-events: auto }
 .cs-unit button { text-transform: uppercase; font-weight: 700 }
 .cs-a { --accent: #7ae0ff }
 .cs-b { --accent: #ffbc63 }
@@ -618,4 +615,85 @@
 @media (max-width: 1260px) {
   .cs-nav .cs-stop { padding: 0 8px }
   .cs-nav .cs-stop span, .cs-nav button:disabled[aria-label="Replay entrance"] { display: none }
+}
+
+.cs-welcome p {
+  font-size: clamp(13px,1.8dvh,17px); line-height: 1.4; margin: 8px 0 22px;
+  text-shadow: 0 1px 8px #150a00,0 1px 2px #150a00;
+}
+.cs-welcome button svg { transition: transform .24s ease-out }
+.cs-welcome button:hover svg { transform: translateX(4px) }
+.cs-fader .cs-center {
+  position: relative; background: #ffde9a; color: #21170d; font-size: inherit; border-radius: .4em;
+  padding: 0 .65em; box-shadow: 0 0 0 .24em #ffde9a;
+}
+.cs-center::after { position: absolute; content: ''; inset: -.5em -.25em }
+.cs-notice {
+  position: absolute; top: max(66px,calc(env(safe-area-inset-top) + 52px)); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 12px; width: max-content; max-width: min(94vw,420px);
+  background: #231a12f7; box-shadow: 0 6px 20px #2310004d; border: 1px solid #f4d8a866;
+  border-radius: 18px; padding: 7px 7px 7px 15px; line-height: 1.4; font-size: 13px;
+}
+.cs-notice button { background: #fff2; width: 38px; height: 38px; flex: none; border-radius: 50% }
+.cs-notice svg { width: 16px }
+.cs-pickup {
+  position: absolute; inset: 3px 6px auto; height: 4px; background: #90ffc1;
+  transform-origin: left; animation: cs-calibrate .72s linear both; border-radius: 3px;
+}
+@keyframes cs-calibrate { from { transform: scaleX(0) } to { transform: scaleX(1) } }
+.cs-lesson-art {
+  display: flex; align-items: center; justify-content: space-evenly; gap: 8px; padding: 10px;
+  background: radial-gradient(ellipse at top,#413325,#15110d 82%); height: 100px;
+  border: 1px solid #f4dbbc20; border-radius: 14px; font-size: 12px;
+}
+.cs-lesson ol { list-style: none; padding: 0; margin: 16px 0; counter-reset: step }
+.cs-lesson li { position: relative; padding-left: 36px; margin-bottom: 14px; color: #dfd4c6; font-size: 13px }
+.cs-lesson li b { display: block; font-size: 14px; color: var(--ivory); margin-bottom: 3px }
+.cs-lesson li::before {
+  counter-increment: step; content: counter(step); position: absolute; left: 0; top: 1px;
+  width: 25px; line-height: 25px; text-align: center; color: #ffdfa8; border: 1px solid #ffbf593f; border-radius: 50%;
+}
+.cs-lesson .cs-primary { width: 100% }
+.cs-blend-art b { font: italic 32px Georgia,serif; color: #86e4ff }
+.cs-blend-art b:last-child { color: #ffbc63 }
+.cs-blend-art > div { width: 60%; height: 7px; background: #070604; box-shadow: 0 1px #ffffff40; border-radius: 6px }
+.cs-blend-art i {
+  display: block; position: relative; height: 40px; top: -17px; width: 23px;
+  background: linear-gradient(90deg,#797067,#161411 30% 46%,ivory 46% 54%,#161411 54% 75%,#69625b);
+  box-shadow: 0 5px 8px #000b; animation: cs-slide 3.6s ease-in-out infinite alternate; left: 45%;
+}
+.cs-blend-art svg { position: absolute; left: 13px; top: 27px; fill: #1c1713 }
+.cs-hands-art > div { text-align: center; color: #ffe0a9 }
+.cs-hands-art b { display: block; margin-top: 7px }
+.cs-hands-art svg:first-child { width: 36px; height: 36px; margin-right: 10px; stroke-width: 1.4 }
+.cs-hands-art svg:nth-child(2) { color: #9cfcba; vertical-align: super }
+.cs-lift svg:first-child { animation: cs-lift 2s ease-in-out alternate infinite }
+.cs-turn svg:first-child { animation: cs-turn 2s ease-in-out alternate infinite; transform-origin: 50% 90% }
+.cs-take-art span { display: flex; align-items: center; gap: 5px; font-weight: 700 }
+.cs-take-art i { background: #ff765e; border-radius: 50%; width: 10px; height: 10px; box-shadow: 0 0 10px #fa604880 }
+@keyframes cs-slide { 0%,10% { left: 0 } 90%,100% { left: calc(100% - 23px) } }
+@keyframes cs-lift { from { transform: translateY(5px) } to { transform: translateY(-6px) } }
+@keyframes cs-turn { from { transform: rotate(-25deg) } to { transform: rotate(25deg) } }
+@media (prefers-reduced-motion: no-preference) {
+  .cs-sheet[open], .cs-guide, .cs-notice { animation: cs-rise .22s cubic-bezier(.2,.7,.25,1) both }
+  .cs-lesson li { animation: cs-rise .24s ease-out both }
+  .cs-lesson li:nth-child(2) { animation-delay: .04s }
+  .cs-lesson li:nth-child(3) { animation-delay: .08s }
+}
+@keyframes cs-rise { from { opacity: 0; translate: 0 7px } to { opacity: 1; translate: 0 0 } }
+@media (max-height: 500px) {
+  .cs-welcome { padding-bottom: 5dvh }
+  .cs-welcome h1 { font-size: 42px }
+  .cs-welcome p { margin: 4px 0 10px }
+  .cs-welcome button { padding-block: 11px }
+  .cs-lesson-art { display: none }
+}
+
+.cs-beat { display: flex; align-items: center; float: right; gap: .2em; height: 1.05em; margin-left: .4em }
+.cs-beat em { font: inherit; letter-spacing: 0; font-variant-numeric: tabular-nums; padding-right: .15em }
+.cs-beat i { width: .46em; height: .62em; border-radius: 2px; background: currentColor; opacity: .27 }
+.cs-beat[data-step="1"] i:nth-of-type(1), .cs-beat[data-step="2"] i:nth-of-type(2),
+.cs-beat[data-step="3"] i:nth-of-type(3), .cs-beat[data-step="4"] i:nth-of-type(4) { opacity: 1; box-shadow: 0 0 6px currentColor }
+@media (max-width: 360px), (max-height: 500px) {
+  .cs-notice { top: auto; bottom: 56px; font-size: 12px; padding-block: 4px }
 }

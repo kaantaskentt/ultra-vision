@@ -198,6 +198,7 @@ export function buildHardware(canvas: HTMLCanvasElement, context: WebGL2Renderin
   const motion = matchMedia('(prefers-reduced-motion: reduce)')
   let frame = 0
   let lastFrame = 0
+  let lastCopy = -Infinity
   let moving = false
   let mixer: Mixer
   let dirty = true
@@ -252,7 +253,10 @@ export function buildHardware(canvas: HTMLCanvasElement, context: WebGL2Renderin
     slide(mixer.crossfader)
     renderer.render(scene, camera)
     // Copy the live 3D pass before WebGL clears its drawing buffer.
-    if (canvas.hasAttribute('data-capture')) canvas.dispatchEvent(new Event('casa-frame'))
+    if (canvas.hasAttribute('data-capture') && (!animate || now - lastCopy >= 1000 / 24)) {
+      canvas.dispatchEvent(new Event('casa-frame'))
+      lastCopy = now - lastCopy >= 2000 / 24 ? now : lastCopy + 1000 / 24
+    }
     if (canvas.dataset.ready !== 'true') canvas.dataset.ready = 'true'
     if (animate) requestDraw()
   }
@@ -260,6 +264,7 @@ export function buildHardware(canvas: HTMLCanvasElement, context: WebGL2Renderin
     if (!frame) frame = requestAnimationFrame(draw)
   }
   function renderCaptureStart() {
+    lastCopy = -Infinity
     // Populate the first recorded frame even when reduced motion stops the render loop.
     cancelAnimationFrame(frame)
     draw(performance.now())

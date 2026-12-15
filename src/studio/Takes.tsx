@@ -23,6 +23,13 @@ function TakePreview({ library, solo }: Props) {
     node.showModal()
     return () => { node.close(); solo(false) }
   }, [solo])
+  const stopped = {
+    manual: '',
+    'max-duration': 'The take reached the three-minute limit.',
+    'max-size': 'The take reached the file size limit.',
+    'tab-hidden': 'Recording stopped when the studio left the screen.',
+    'stream-ended': 'Recording stopped when capture ended.',
+  }[take.stopReason]
   const events = {
     src: take.url, controls: true, preload: 'auto',
     onPlay: () => solo(true), onPause: () => solo(false), onEnded: () => solo(false),
@@ -33,6 +40,7 @@ function TakePreview({ library, solo }: Props) {
       <button aria-label="Close preview" onClick={() => select(null)}><X /></button>
     </header>
     <p>{clock(take.durationMs / 1000)} · {take.filename.split('.').pop()?.toUpperCase()} · {take.blob.size < 104858 ? Math.ceil(take.blob.size / 1024) + ' KB' : (take.blob.size / 1048576).toFixed(1) + ' MB'}</p>
+    {stopped && <p>{stopped}</p>}
     {video ? <video {...events} playsInline aria-label="Recorded Casa mix" /> : <audio {...events} aria-label="Recorded audio mix" />}
     <div className="cs-download">
       <a className="cs-primary" href={take.url} download={take.filename}

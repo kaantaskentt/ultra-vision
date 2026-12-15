@@ -60,8 +60,9 @@ function studioVideo(root: HTMLElement, current: () => Mixer, camera: boolean): 
   let frame = 0
   let last = -Infinity
   const draw = (now: number) => {
-    if (now - last >= 40) {
-      last = now
+    const interval = 1000 / 24
+    if (now - last >= interval) {
+      last = now - last >= 2 * interval ? now : last + interval
       const mixer = current()
       const zoom = Math.min(canvas.width / innerWidth, canvas.height / innerHeight)
       ctx.setTransform(1, 0, 0, 1, 0, 0)

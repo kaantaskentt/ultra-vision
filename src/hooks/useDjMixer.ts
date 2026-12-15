@@ -486,6 +486,7 @@ export function useDjMixer(studio = false) {
     if (monitor) monitor.gain.setTargetAtTime(solo ? 0 : 1, monitor.context.currentTime, 0.012)
   }, [])
   const masterNodeRef = useRef<DynamicsCompressorNode | null>(null)
+  const studioOutputRef = useRef<GainNode | null>(null)
   const masterCaptureReleasesRef = useRef(new Set<() => void>())
   const captureGenerationRef = useRef(0)
   const nodesRef = useRef<Partial<Record<DeckId, DeckNodes>>>({})
@@ -831,10 +832,15 @@ export function useDjMixer(studio = false) {
         master.ratio.value = 10
         master.attack.value = 0.003
         master.release.value = 0.18
-        // Solo previews at the speakers only. Capture always taps the original master.
+        // Leave 3 dB after compression for summed transients and codec overshoot.
+        // Both capture and speakers use this trim. Solo only mutes the speakers.
         if (studio) {
+          const output = context.createGain()
+          output.gain.value = 10 ** (-3 / 20)
+          studioOutputRef.current = output
+          master.connect(output)
           const monitor = context.createGain()
-          master.connect(monitor)
+          output.connect(monitor)
           monitor.connect(context.destination)
           monitorRef.current = monitor
         } else master.connect(context.destination)
@@ -940,7 +946,7 @@ export function useDjMixer(studio = false) {
       throw new Error('The master mix is no longer available.')
     }
     const context = audioContextRef.current
-    const master = masterNodeRef.current
+    const master = studioOutputRef.current ?? masterNodeRef.current
     if (!context || !master) throw new Error('The master mix is not ready yet.')
     if (typeof context.createMediaStreamDestination !== 'function') {
       throw new Error('This browser cannot record the master mix.')
@@ -2823,6 +2829,7 @@ export function useDjMixer(studio = false) {
       const context = audioContextRef.current
       if (context && context.state !== 'closed') void context.close()
       monitorRef.current = null
+      studioOutputRef.current = null
       masterNodeRef.current = null
     }
   }, [stopMeter])

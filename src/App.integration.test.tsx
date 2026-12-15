@@ -343,6 +343,7 @@ describe('Ultra Vision camera-first DJ flow', () => {
     history.replaceState(null, '', '/classic')
     root = createRoot(container)
     await act(async () => root.render(<StrictMode><App /></StrictMode>))
+    await act(async () => { await vi.dynamicImportSettled() })
   })
 
   afterEach(async () => {

@@ -1,8 +1,8 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Pause, Play, Plus } from 'lucide-react'
 import { DJ_NEUTRAL_VALUES, type DeckId, type DeckState, type PerformanceControl, type useDjMixer } from '../hooks/useDjMixer'
 import { effectiveDeckBpm } from '../lib/performanceWaveform'
-import { clock, dialAxis, jogSeconds, dialAngle, dragDial, filterLabel, scopePath } from './controls'
+import { beatPosition, clock, dialAxis, jogSeconds, dialAngle, dragDial, filterLabel, scopePath } from './controls'
 
 export type Mixer = ReturnType<typeof useDjMixer>
 type ChannelProps = { id: DeckId; mixer: Mixer }
@@ -68,7 +68,8 @@ function Knob({ id, mixer, control }: ChannelProps & { control: PerformanceContr
   )
 }
 
-function Deck({ id, mixer }: ChannelProps) {
+type Transport = { play: (id: DeckId) => void; onLoad: () => void }
+function Deck({ id, mixer, play, onLoad }: ChannelProps & Transport) {
   const file = useRef<HTMLInputElement>(null)
   const deck = mixer.decks[id]
   const fx = mixer.effects[id]
@@ -91,7 +92,10 @@ function Deck({ id, mixer }: ChannelProps) {
           onChange={async event => {
             const track = event.target.files?.[0]
             event.target.value = ''
-            if (track && await mixer.loadFile(id, track)) mixer.selectPerformanceDeck(id)
+            if (track && await mixer.loadFile(id, track)) {
+              onLoad()
+              mixer.selectPerformanceDeck(id)
+            }
           }} />
       </div>
       <button className="cs-sync" aria-label={'Beat sync ' + name}
@@ -129,7 +133,7 @@ function Deck({ id, mixer }: ChannelProps) {
         {fx.selected && <button className="cs-reset-pad" aria-label={'Reset ' + name + ' FX'} disabled={fx.pending}
           onClick={() => mixer.resetEffect(id)}>Reset FX</button>}
         <button disabled={!deck.loaded} aria-label={(deck.playing ? 'Pause ' : 'Play ') + name}
-          aria-pressed={deck.playing} onClick={() => void mixer.togglePlayback(id)}>
+          aria-pressed={deck.playing} onClick={() => play(id)}>
           {deck.playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
         </button>
       </div>
@@ -143,12 +147,38 @@ function Deck({ id, mixer }: ChannelProps) {
   )
 }
 
-function Scope({ deck, id, seek }: { deck: DeckState; id: DeckId; seek: Mixer['seek'] }) {
+function BeatCount({ deck, id, time }: { deck: DeckState; id: DeckId; time: Mixer['getPlaybackTime'] }) {
+  const meter = useRef<HTMLElement>(null)
+  const offset = deck.authoredBarOffsetSeconds ?? (deck.beatGridConfidence >= .65 ? deck.beats[0]?.timeSeconds : undefined)
+  const bpm = deck.bpm
+  useEffect(() => {
+    const el = meter.current
+    if (!el) return
+    let frame = 0
+    const tick = () => {
+      const position = beatPosition(time(id), bpm, offset)
+      const step = String(position?.step ?? 0)
+      if (el.dataset.step !== step) el.dataset.step = step
+      const bar = position ? String(position.bar) : '–'
+      if (el.firstElementChild!.textContent !== bar) el.firstElementChild!.textContent = bar
+      frame = requestAnimationFrame(tick)
+    }
+    tick()
+    return () => cancelAnimationFrame(frame)
+  }, [id, time, bpm, offset, deck.playing])
+  if (!deck.playing || offset === undefined || !bpm) return null
+  return <b ref={meter} className="cs-beat" aria-hidden="true" title="Bar and beat · estimates for imported tracks">
+    <em /><i /><i /><i /><i />
+  </b>
+}
+
+function Scope({ deck, id, seek, time }: { deck: DeckState; id: DeckId; seek: Mixer['seek']; time: Mixer['getPlaybackTime'] }) {
   const path = useMemo(() => scopePath(deck.overview), [deck.overview])
   const progress = deck.duration ? deck.currentTime / deck.duration : 0
   return (
     <label className={'cs-track cs-' + id}>
       <time>{clock(deck.currentTime)}</time>
+      <BeatCount deck={deck} id={id} time={time} />
       <span>{id.toUpperCase()} &nbsp; {deck.loaded ? deck.name : 'Empty'}</span>
       <svg viewBox="0 0 320 24" preserveAspectRatio="none" aria-hidden="true">
         <path stroke="currentColor" strokeWidth="1.65" d={path} fill="none" />
@@ -163,12 +193,15 @@ function Scope({ deck, id, seek }: { deck: DeckState; id: DeckId; seek: Mixer['s
   )
 }
 
-export default function Console({ mixer }: { mixer: Mixer }) {
+export default function Console({ mixer, play, onLoad }: { mixer: Mixer } & Transport) {
+  const parked = mixer.crossfader === -100 && mixer.decks.b.playing ? 'B'
+    : mixer.crossfader === 100 && mixer.decks.a.playing ? 'A' : null
+  const canCenter = parked && !['scheduled', 'fading'].includes(mixer.airMix.phase)
   return (
     <div className="cs-unit">
       <div className="cs-front" aria-hidden="true"><span />Ultra Vision<span /></div>
       <div className="cs-bolts" aria-hidden="true" />
-      {channels.map(id => <Deck key={id} id={id} mixer={mixer} />)}
+      {channels.map(id => <Deck key={id} id={id} mixer={mixer} play={play} onLoad={onLoad} />)}
       <div className="cs-channel-strip">
         {channels.map(id => (
           <div className={'cs-channel cs-' + id} key={id} data-selected={mixer.activeDeck === id}>
@@ -179,7 +212,7 @@ export default function Console({ mixer }: { mixer: Mixer }) {
         <div className="cs-meters" aria-hidden="true">
           {channels.map(id => <span key={id}><i style={{ height: mixer.decks[id].audioLevel + '%' }} /></span>)}
         </div>
-        <label className="cs-fader">
+        <div className="cs-fader">
           <input type="range" aria-label="Crossfader" min={-100} max={100} value={mixer.crossfader}
             onPointerDown={() => mixer.claimManualControl('crossfader')}
             onDoubleClick={() => { mixer.claimManualControl('crossfader'); mixer.setCrossfader(0) }}
@@ -187,11 +220,16 @@ export default function Console({ mixer }: { mixer: Mixer }) {
               mixer.claimManualControl('crossfader')
               mixer.setCrossfader(event.target.valueAsNumber)
             }} />
-          <span>A</span>Crossfader<span>B</span>
-        </label>
+          <span>A</span>
+          {canCenter ? <button type="button" className="cs-center" aria-label="Center crossfader"
+            onClick={() => { mixer.claimManualControl('crossfader'); mixer.setCrossfader(0) }}>
+            Hear {parked} · Center
+          </button> : 'Crossfader'}
+          <span>B</span>
+        </div>
       </div>
       <div className="cs-display">
-        {channels.map(id => <Scope key={id} deck={mixer.decks[id]} id={id} seek={mixer.seek} />)}
+        {channels.map(id => <Scope key={id} deck={mixer.decks[id]} id={id} seek={mixer.seek} time={mixer.getPlaybackTime} />)}
       </div>
     </div>
   )

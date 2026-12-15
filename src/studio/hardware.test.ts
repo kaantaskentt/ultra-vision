@@ -137,3 +137,18 @@ it('keeps the controls in view when the CSS table has a parallel projection', ()
   expect(camera.far).toBeGreaterThan(camera.position.z + 540)
   hardware.dispose()
 })
+
+it('copies fewer GPU frames for recording while allowing the final frame to settle', () => {
+  const { hardware, mixer, tick, canvas, motion } = setup()
+  const copied = vi.fn()
+  canvas.dataset.capture = 'true'
+  canvas.addEventListener('casa-frame', copied)
+  hardware.update(mixer, false)
+  for (const ms of [0, 16, 32, 48, 64, 80, 96]) tick(ms)
+  expect(render).toHaveBeenCalledTimes(7)
+  expect(copied).toHaveBeenCalledTimes(3)
+  motion.matches = true
+  tick(110)
+  expect(copied).toHaveBeenCalledTimes(4)
+  hardware.dispose()
+})

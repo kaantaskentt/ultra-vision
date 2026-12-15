@@ -305,3 +305,139 @@ test('Casa wrist pickup and fingertip FX follow simulated hand landmarks', async
   await expect(page.getByLabel('Deck A effect', { exact: true })).toHaveValue('phaser')
   expect(errors).toEqual([])
 })
+
+test('Casa recovers from a missing set with one local track and no camera', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.route('**/demo/neon-pulse.mp3', route => route.fulfill({ status: 404 }))
+  await page.goto('/')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Enter studio').click()
+  await expect(page.getByRole('button', { name: /Demo unavailable/ })).toBeVisible()
+  await page.getByLabel('Deck B file').setInputFiles('public/demo/midnight-circuit.mp3')
+  await expect(page.getByRole('button', { name: /Demo unavailable/ })).toHaveCount(0)
+  await button('Play track').click()
+  await expect(button('Pause Deck B')).toBeVisible()
+  await expect(button('Blend to A')).toBeDisabled()
+  await expect.poll(() => page.locator('audio').last().evaluate((el: HTMLAudioElement) => el.currentTime)).toBeGreaterThan(0)
+  await expect(page.locator('.cs-mirror video')).toHaveJSProperty('srcObject', null)
+})
+
+test('Casa resumes a pair, routes solo playback and prevents silent recording', async ({ page }) => {
+  const problems: string[] = []
+  page.on('pageerror', error => problems.push(error.message))
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await page.goto('/')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Enter studio').click()
+  await button('Studio help').click()
+  await button('Hands').click()
+  await expect(page.getByRole('dialog')).toContainText('Add Reverb')
+  await button('Record').click()
+  await expect(page.getByRole('dialog')).toContainText('Save your set')
+  await button('Back to studio').click()
+  await button('Record mix').click()
+  await expect(button('Audio only')).toHaveCount(0)
+  await page.getByRole('dialog').getByRole('button', { name: /Play demo/ }).click()
+  await expect(button('Audio only')).toBeVisible()
+  await button('Close recording options').click()
+  const fader = page.getByRole('slider', { name: 'Crossfader' })
+  await expect(fader).toHaveValue('-100')
+  await expect(page.locator('.cs-track.cs-a .cs-beat')).toHaveAttribute('data-step', /^[1-4]$/)
+  await button('Play Deck B').click()
+  await expect(fader).toHaveValue('-100')
+  await button('Center crossfader').click()
+  await expect(fader).toHaveValue('0')
+  await button('Pause all').click()
+  await button('Resume both').click()
+  await expect(button('Pause Deck A')).toBeVisible()
+  await expect(button('Pause Deck B')).toBeVisible()
+  await fader.press('Home')
+  await button('Pause all').click()
+  await button('Control Deck B').click()
+  await button('Play demo').click()
+  await expect(button('Pause Deck B')).toBeVisible()
+  await expect(fader).toHaveValue('100')
+  await fader.press('Home')
+  await button('Record mix').click()
+  await expect(button('Audio only')).toHaveCount(0)
+  await page.getByRole('dialog').getByRole('button', { name: /Center crossfader/ }).click()
+  await expect(button('Audio only')).toBeVisible()
+  await button('Close recording options').click()
+  await page.getByLabel('Deck B volume').press('Home')
+  await button('Record mix').click()
+  await expect(button('Audio only')).toHaveCount(0)
+  await page.getByRole('button', { name: /Adjust volume/ }).click()
+  await expect(page.getByLabel('Deck B channel level')).toHaveValue('0')
+  expect(problems).toEqual([])
+})
+
+test('the 3D desk never intercepts taps on the controls after a resize', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Enter studio' }).click()
+  await expect(page.getByRole('button', { name: 'Play demo' })).toBeEnabled()
+  for (const [width, height] of [[360, 640], [414, 896], [844, 390], [768, 1024], [1024, 768], [1440, 900]]) {
+    await page.setViewportSize({ width, height })
+    // setViewportSize can resolve before the resize event updates the desk scale.
+    // Wait for the first complete paint in the new orientation, then test every target.
+    await page.evaluate(() => new Promise<void>(resolve => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    }))
+    const blocked = await page.locator('.cs-unit button:enabled, .cs-dial, .cs-fader input, .cs-track input').evaluateAll(nodes => {
+      return nodes.filter(node => {
+        const r = node.getBoundingClientRect()
+        return !node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+      }).map(node => node.getAttribute('aria-label') || node.className)
+    })
+    expect(blocked, width + '×' + height).toEqual([])
+  }
+})
+
+test('Casa keeps recordings accessible after share cancellation and a full shelf', async ({ page }) => {
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.addInitScript(() => {
+    let attempts = 0
+    Object.assign(navigator, {
+      canShare: ({ files }: ShareData) => Boolean(files?.[0]?.size),
+      share: async () => { throw new DOMException('No share', attempts++ ? 'NotAllowedError' : 'AbortError') },
+    })
+  })
+  await page.goto('/')
+  await button('Enter studio').click()
+  await button('Play demo').click()
+  await expect(button('Pause Deck A')).toBeVisible()
+  for (let take = 1; take <= 3; take++) {
+    await button('Record mix').click()
+    await button('Audio only').click()
+    await expect(page.locator('.cs-record time')).toHaveText(/0:0[1-9]/)
+    await button('Stop recording').click()
+    await expect(page.getByRole('heading', { name: 'Take ' + take })).toBeVisible()
+    if (take === 1) {
+      await button('Share').click()
+      await expect(page.getByRole('dialog')).not.toContainText('Could not share')
+      await button('Share').click()
+      await expect(page.getByRole('dialog')).toContainText('Could not share')
+      await expect(page.getByRole('link', { name: 'Download mix' })).toBeVisible()
+    }
+    await button('Keep for this tab').click()
+  }
+  await button('Record mix').click()
+  await expect(page.getByRole('dialog')).toContainText('Three takes')
+  await button('Take 2').click()
+  await button('Discard').click()
+  await button('Confirm discard').click()
+  await button('Record mix').click()
+  await expect(button('Audio only')).toBeVisible()
+  await button('Close recording options').click()
+  await button('Saved takes').click()
+  await expect(button('Take 2')).toHaveCount(0)
+  for (const name of ['Take 1', 'Take 3']) {
+    await button(name).click()
+    const player = page.locator('dialog audio')
+    await player.evaluate((audio: HTMLAudioElement) => audio.play())
+    await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0)
+  }
+})

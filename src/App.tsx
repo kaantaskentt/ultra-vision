@@ -11,7 +11,7 @@ import { useLocalReplay } from './hooks/useLocalReplay'
 import { useVisionRuntime } from './hooks/useVisionRuntime'
 import type { HandSummary, TargetColor } from './lib/vision'
 import type { LocalCrateTrack } from './lib/localCrate'
-import { DjRoomScreen } from './screens/DjRoomScreen'
+const DjRoomScreen = lazy(() => import('./screens/DjRoomScreen').then(module => ({ default: module.DjRoomScreen })))
 const CasaStudio = lazy(() => import('./studio/CasaStudio'))
 const VisionScreen = lazy(() => import('./screens/VisionScreen').then((module) => ({ default: module.VisionScreen })))
 
@@ -108,14 +108,14 @@ function App() {
           /></Suspense>
         )}
         {screen === 'dj-room' && (
-          <DjRoomScreen
+          <Suspense fallback={<output>Opening DJ Room…</output>}><DjRoomScreen
             vision={vision}
             mixer={mixer}
             replay={replay}
             localCrate={localCrate}
             onLocalCrateChange={setLocalCrate}
             onNavigationLockChange={setDjNavigationLocked}
-          />
+          /></Suspense>
         )}
       </main>
       <PrivacyFooter />

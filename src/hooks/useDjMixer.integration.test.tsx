@@ -36,6 +36,7 @@ type FakeFilter = {
 }
 
 type FakeGain = {
+  disconnect: ReturnType<typeof vi.fn>
   gain: FakeAudioParam
   connect: ReturnType<typeof vi.fn>
 }
@@ -146,6 +147,7 @@ class FakeAudioContext {
 
   createGain() {
     const gain: FakeGain = {
+      disconnect: vi.fn(),
       gain: createAudioParam(),
       connect: vi.fn(),
     }
@@ -175,8 +177,8 @@ function createAudioElement() {
   } as unknown as HTMLAudioElement
 }
 
-function Harness({ onUpdate }: { onUpdate: (mixer: Mixer) => void }) {
-  const mixer = useDjMixer()
+function Harness({ onUpdate, studio }: { onUpdate: (mixer: Mixer) => void; studio?: boolean }) {
+  const mixer = useDjMixer(studio)
   useLayoutEffect(() => {
     onUpdate(mixer)
   })
@@ -1232,6 +1234,26 @@ describe('DJ mixer filter gesture integration', () => {
       4,
       0.035,
     )
+  })
+
+  it('leaves three dB of headroom in both Casa output paths', async () => {
+    await act(async () => {
+      root.render(<Harness key="studio" studio onUpdate={value => { current = value }} />)
+    })
+    await act(async () => {
+      current.setAudioElement('a', createAudioElement())
+      await current.loadFile('a', new File(['demo'], 'test.wav', { type: 'audio/wav' }), { knownBpm: 120 })
+    })
+    const capture = await current.createMasterCapture()
+    const context = FakeAudioContext.instances.at(-1)!
+    const [trim, monitor] = context.gains
+    expect(context.compressors[0].connect).toHaveBeenCalledWith(trim)
+    expect(trim.gain.value).toBeCloseTo(.708, 3)
+    expect(trim.connect).toHaveBeenCalledWith(monitor)
+    expect(monitor.connect).toHaveBeenCalledWith(context.destination)
+    expect(trim.connect).toHaveBeenCalledWith(context.mediaDestinations[0])
+    capture.release()
+    expect(trim.disconnect).toHaveBeenCalledWith(context.mediaDestinations[0])
   })
 
   it('creates an isolated post-master capture tap without disturbing speaker output', async () => {

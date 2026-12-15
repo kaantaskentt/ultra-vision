@@ -4,11 +4,11 @@ import { PerformanceWaveform } from '../components/PerformanceWaveform'
 import type { DjEffect } from '../lib/djEffects'
 import type { Mixer } from './Console'
 
-type Props = { mixer: Mixer; close: () => void; follow: boolean; onFollow: (value: boolean) => void }
+type Props = { initialDeck: 'a' | 'b'; mixer: Mixer; close: () => void; follow: boolean; onFollow: (value: boolean) => void }
 
-export function MixTools({ mixer, close, follow, onFollow }: Props) {
+export function MixTools({ initialDeck, mixer, close, follow, onFollow }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [page, setPage] = useState<'a' | 'b' | 'hands'>(mixer.activeDeck)
+  const [page, setPage] = useState<'a' | 'b' | 'hands'>(initialDeck)
   useEffect(() => {
     const element = dialog.current!
     element.showModal()
