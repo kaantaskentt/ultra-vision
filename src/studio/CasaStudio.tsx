@@ -37,7 +37,7 @@ function Mirror({ vision, mixer, mixing, ready }: { vision: Vision; mixer: Mixer
   const fx = mixer.effects[mixer.activeDeck]
   const room = fx.selected === 'reverb'
   const level = (swapped ? 'R' : 'L') + ' ↕ ' + (room ? 'Rev ' + fx.amount : deck.volume) + '%'
-  const tone = (swapped ? 'L' : 'R') + ' ↻ ' + filterLabel(deck.filter)
+  const tone = (swapped ? 'L' : 'R') + ' ↻ ' + (mixer.filterLocked ? 'Relax fingers' : filterLabel(deck.filter))
   return (
     <div className="cs-mirror" data-live={live} inert={!mixing}>
       <video ref={vision.setVideoElement} onResize={event => {
@@ -59,14 +59,38 @@ function Mirror({ vision, mixer, mixing, ready }: { vision: Vision; mixer: Mixer
       {live && ready && mixer.volumeHeld && <div className="cs-level" aria-hidden="true"><div style={{ height: (room ? fx.amount : deck.volume) + '%' }} /></div>}
       {live && <div className="cs-coach" data-active={holding || (!ready && count > 0)}>
         {!ready && count > 0 && <div className="cs-pickup" aria-hidden="true" />}
-        <span><i />Deck {mixer.activeDeck.toUpperCase()} · {holding ? 'Engaged' : ready ? deck.loaded ? room ? (swapped ? 'Right' : 'Left') + ' palm ↕ Reverb' : 'Point one finger' : 'Load a track' : count ? 'Hold steady…' : 'Raise one or both palms'}</span>
+        <span><i />Deck {mixer.activeDeck.toUpperCase()} · {holding ? 'Engaged' : ready ? mixer.filterLocked ? 'Relax filter hand' : deck.loaded ? room ? (swapped ? 'Right' : 'Left') + ' palm ↕ Reverb' : 'Point one finger' : 'Load a track' : count ? 'Hold steady…' : 'Raise one or both palms'}</span>
         {(!ready || holding) && <small data-held={holding}>
-          {holding ? [mixer.volumeHeld && level, mixer.filterHeld && tone].filter(Boolean).join(' · ') :
+          {holding ? [mixer.volumeHeld && level, (mixer.filterHeld || mixer.filterLocked) && tone].filter(Boolean).join(' · ') :
             (swapped ? 'R' : 'L') + ' ↕ Volume · ' + (swapped ? 'L' : 'R') + ' ↻ Filter'}
         </small>}
       </div>}
     </div>
   )
+}
+
+function ReverbControl({ mixer, ready }: { mixer: Mixer; ready: boolean }) {
+  const deck = mixer.activeDeck
+  const fx = mixer.effects[deck]
+  const name = 'Deck ' + deck.toUpperCase()
+  if (fx.selected !== 'reverb') return null
+  const palm = mixer.performanceHandsSwapped ? 'Right' : 'Left'
+  return <section className={'cs-room-fx cs-' + deck} aria-label={name + ' Reverb'}>
+    <div><strong>{deck.toUpperCase()} · Reverb</strong><b>{fx.amount}%</b>
+      <button aria-label={'Turn off Reverb on ' + name} disabled={fx.pending}
+        onClick={() => mixer.resetEffect(deck)}>Off</button>
+    </div>
+    <input type="range" aria-label={name + ' Reverb amount'} aria-valuetext={fx.amount + '%'}
+      min={0} max={100} value={fx.amount}
+      onChange={event => {
+        mixer.claimManualControl('volume', deck)
+        mixer.setEffectAmount(deck, event.target.valueAsNumber)
+      }} />
+    {ready ? <>
+      <span className="cs-palm-guide">{mixer.levelLocked ? 'Relax palm to resume' : palm + ' palm · ↑ More ↓ Less'}</span>
+      <span className="cs-pinch-guide">Move pinch ↑ More ↓ Less</span>
+    </> : <span>Slide right for more</span>}
+  </section>
 }
 
 export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vision: Vision; replay: Replay }) {
@@ -196,6 +220,7 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
     // Starting the only deck should be audible. A second deck can still be
     // started behind the fader for manual cueing without disturbing the mix.
     if (!playing) {
+      mixer.selectPerformanceDeck(id)
       const next = soloPosition(id, mixer.crossfader)
       if (next !== mixer.crossfader) mixer.setCrossfader(next)
     }
@@ -227,6 +252,7 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
         <i style={{ opacity: (mixer.decks.a.audioLevel + mixer.decks.b.audioLevel) / 210 }} />
       </div>
       <Mirror ready={ready && !blocked} vision={vision} mixer={mixer} mixing={mixing} />
+      {mixing && <ReverbControl mixer={mixer} ready={live && ready} />}
       <div className="cs-rig" inert={!mixing}>
         <div className="cs-table">
           <div className="cs-leg" /><div className="cs-leg" />
@@ -298,6 +324,7 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
                 blend === 'complete' && !handled.current && follow && gestureEngaged ? 'Relax hands to switch decks' :
                 playing && ((mixer.crossfader === -100 && b.playing) || (mixer.crossfader === 100 && a.playing))
                   ? 'Move the fader to hear ' + (mixer.crossfader === -100 ? 'B' : 'A') :
+                live && mixer.effects[mixer.activeDeck].selected === 'reverb' ? 'Relax to hold · Point and pinch to exit' :
                 mixer.bpmSyncActive ? mixer.bpmSyncMessage :
                 live ? (swapped ? 'Right' : 'Left') + (mixer.effects[mixer.activeDeck].selected === 'reverb' ? ' ↑↓ reverb · ' : ' ↑↓ volume · ') + (swapped ? 'Left' : 'Right') + ' ↻ filter' :
                 playing ? 'Drag a dial or slide a platter' : 'Start with ' + selected.toUpperCase() + ' · Camera optional'}</span>

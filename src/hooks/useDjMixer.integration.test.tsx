@@ -29,6 +29,7 @@ type FakeAudioParam = {
 }
 
 type FakeFilter = {
+  gain: FakeAudioParam
   type: BiquadFilterType
   Q: FakeAudioParam
   frequency: FakeAudioParam
@@ -121,6 +122,7 @@ class FakeAudioContext {
   createBiquadFilter() {
     const filter: FakeFilter = {
       type: 'lowpass',
+      gain: createAudioParam(),
       Q: createAudioParam(),
       frequency: createAudioParam(),
       connect: vi.fn(),
@@ -1234,6 +1236,75 @@ describe('DJ mixer filter gesture integration', () => {
       4,
       0.035,
     )
+  })
+
+  it('picks up the filter again after manual takeover on B and a return to A', async () => {
+    await act(async () => {
+      root.render(<Harness key="studio" studio onUpdate={value => { current = value }} />)
+    })
+    const frame = (angle: number) => {
+      vi.advanceTimersByTime(70)
+      current.handleHandsFrame([trackedHand('Left'), trackedHand('Right', { wristAngle: angle })])
+    }
+    await act(async () => {
+      for (const id of ['a', 'b'] as const) {
+        current.setAudioElement(id, createAudioElement())
+        await current.loadFile(id, new File(['demo'], id + '.wav', { type: 'audio/wav' }), { knownBpm: 120 })
+      }
+      current.setPerformanceGestureInputEnabled(true)
+      frame(0)
+      frame(.45)
+    })
+    expect(current.decks.a.filter).toBeGreaterThan(50)
+    await act(async () => {
+      current.selectPerformanceDeck('b')
+      frame(.45)
+      current.claimManualControl('filter', 'b')
+      current.setDeckFilter('b', 65)
+      frame(0)
+    })
+    expect(current.filterLocked).toBe(true)
+    expect(current.decks.b.filter).toBe(65)
+    await act(async () => {
+      current.selectPerformanceDeck('a')
+      frame(.4)
+    })
+    expect(current.filterLocked).toBe(false)
+    expect(current.decks.a.filter).toBe(50)
+    await act(async () => frame(-.1))
+    expect(current.decks.a.filter).toBeLessThan(50)
+    expect(current.decks.b.filter).toBe(65)
+    await act(async () => {
+      current.handleHandsFrame([])
+      vi.advanceTimersByTime(300)
+    })
+    expect(current.decks.a.filter).toBe(50)
+  })
+
+  it('applies independent Casa bass cuts before the filter and clears them on replacement', async () => {
+    await act(async () => {
+      root.render(<Harness key="studio" studio onUpdate={value => { current = value }} />)
+    })
+    const track = new File(['demo'], 'beat.wav', { type: 'audio/wav' })
+    await act(async () => {
+      current.setAudioElement('a', createAudioElement())
+      await current.loadFile('a', track, { knownBpm: 120 })
+      current.setDeckBass('a', -50)
+      await current.togglePlayback('a')
+    })
+    const shelf = FakeAudioContext.instances.at(-1)!.filters.find(f => f.type === 'lowshelf')!
+    expect(shelf.frequency.value).toBe(180)
+    expect(shelf.gain.value).toBe(-24)
+    expect(current.decks.b.bassDb).toBe(0)
+    await act(async () => {
+      current.setDeckBass('a', -9)
+      current.setDeckFilter('a', 80)
+    })
+    expect(current.decks.a.bassDb).toBe(-9)
+    expect(shelf.gain.setTargetAtTime).toHaveBeenLastCalledWith(-9, expect.any(Number), .018)
+    await act(async () => { await current.loadFile('a', track, { knownBpm: 128 }) })
+    expect(current.decks.a.bassDb).toBe(0)
+    expect(shelf.gain.setTargetAtTime).toHaveBeenLastCalledWith(0, expect.any(Number), .018)
   })
 
   it('leaves three dB of headroom in both Casa output paths', async () => {

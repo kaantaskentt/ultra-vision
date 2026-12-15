@@ -41,7 +41,13 @@ function Knob({ id, mixer, control }: ChannelProps & { control: PerformanceContr
             start.axis ??= dialAxis(dx, dy)
             if (!start.axis) return
             if (filter) {
-              change(dragDial(start.value, start.axis === 'x' ? dx : 0, start.axis === 'y' ? dy : 0, event.shiftKey))
+              const next = dragDial(start.value, start.axis === 'x' ? dx : 0, start.axis === 'y' ? dy : 0, event.shiftKey)
+              if (next === 0 || next === 100) {
+                start.value = next
+                start.x = event.clientX
+                start.y = event.clientY
+              }
+              change(next)
             } else {
               // Integrate pointer deltas to avoid sticking at the stops or jumping on Shift.
               const movement = start.axis === 'x' ? dx : -dy
@@ -80,6 +86,7 @@ function Deck({ id, mixer, play, onLoad }: ChannelProps & Transport) {
   const other = mixer.decks[id === 'a' ? 'b' : 'a']
   const leader = mixer.bpmSyncMaster === id
   const synced = mixer.bpmSyncTarget === id
+  const cut = deck.bassDb < 0
   return (
     <section aria-label={name} className={'cs-deck cs-' + id}>
       <div className="cs-deck-head">
@@ -100,9 +107,15 @@ function Deck({ id, mixer, play, onLoad }: ChannelProps & Transport) {
       </div>
       <button className="cs-sync" aria-label={'Beat sync ' + name}
         data-leader={leader} aria-pressed={synced}
-        title={mixer.bpmSyncActive ? 'Restore original tempos' : 'Match ' + name + ' to the other BPM'}
-        disabled={!canJog || !!other.beatLoop || other.loopPending || !bpm || !other.bpm}
+        title={leader ? 'Leading tempo' : synced ? 'Restore original tempos' : 'Match ' + name + ' to the other deck and align beats when both play'}
+        disabled={leader || !canJog || !!other.beatLoop || other.loopPending || !bpm || !other.bpm}
         onClick={() => mixer.syncDeck(id)}>{leader ? 'Lead' : 'Sync'}</button>
+      <button className="cs-bass" disabled={!deck.loaded} aria-pressed={cut}
+        aria-label={(cut ? 'Restore bass on ' : 'Cut bass on ') + name}
+        title={cut ? 'Restore bass · 0 dB' : 'Cut bass · −24 dB below 180 Hz'}
+        onClick={() => mixer.setDeckBass(id, cut ? 0 : -24)}>
+        Bass{cut && <small>{deck.bassDb} dB</small>}
+      </button>
       <button className="cs-jog" title="Tap to select · Slide sideways to seek · Arrow keys move one beat"
         onPointerDown={event => {
           if (event.button !== 0 || !canJog) return
@@ -140,7 +153,10 @@ function Deck({ id, mixer, play, onLoad }: ChannelProps & Transport) {
       <div className="cs-pads">
         {effects.map(effect => (
           <button key={effect} aria-label={name + ' ' + effect} disabled={!deck.loaded || fx.pending}
-            aria-pressed={fx.selected === effect} onClick={() => void mixer.toggleEffect(id, effect)}>{effect === 'reverb' && fx.selected === effect ? 'Rev ' + fx.amount + '%' : effect}</button>
+            aria-pressed={fx.selected === effect} onClick={() => {
+              if (effect === 'reverb' && fx.selected !== effect) mixer.selectPerformanceDeck(id)
+              void mixer.toggleEffect(id, effect)
+            }}>{effect === 'reverb' && fx.selected === effect ? 'Rev ' + fx.amount + '%' : effect}</button>
         ))}
       </div>
     </section>

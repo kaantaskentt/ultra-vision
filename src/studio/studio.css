@@ -552,7 +552,7 @@
 .cs-tools .uv-waveform-meta time { font-size: 12px }
 .cs-tools .uv-waveform-canvas { height: 88px; border-radius: 10px }
 .cs-tools .uv-deck-edit button[aria-pressed=true] { color: #151515; background: var(--accent) }
-.cs-slider { display: grid; grid-template-columns: 54px minmax(0,1fr) 44px; gap: 11px; align-items: center; margin: 10px 0; font-size: 13px }
+.cs-slider { display: grid; grid-template-columns: 54px minmax(0,1fr) 52px; gap: 11px; align-items: center; margin: 10px 0; font-size: 13px }
 .cs-slider b { text-align: right; color: var(--accent); font-variant-numeric: tabular-nums }
 .cs-slider input { width: 100%; min-width: 0; height: 36px; margin: 0; accent-color: var(--accent); cursor: ew-resize }
 .cs-row { flex-wrap: wrap }
@@ -696,4 +696,50 @@
 .cs-beat[data-step="3"] i:nth-of-type(3), .cs-beat[data-step="4"] i:nth-of-type(4) { opacity: 1; box-shadow: 0 0 6px currentColor }
 @media (max-width: 360px), (max-height: 500px) {
   .cs-notice { top: auto; bottom: 56px; font-size: 12px; padding-block: 4px }
+}
+
+/* Put the bass cut opposite Sync, clear of the jog wheel. */
+.cs-deck .cs-bass {
+  position: absolute; z-index: 1; right: 4px; top: 57px; width: 55px; height: 55px;
+  border-radius: 50%; border: 2px solid #c9b9a3; font: 800 12px Arial; letter-spacing: .035em;
+  background: radial-gradient(ellipse at 40% 0,#474747,#181719 80%); color: #fff;
+  box-shadow: 0 5px 0 2px #0f0e0d,inset 0 0 0 3px #121212,0 6px 10px #0008;
+  flex-direction: column; gap: 0;
+}
+.cs-bass::before { content: ''; position: absolute; inset: -8px; border-radius: 50% }
+.cs-deck .cs-bass[aria-pressed=true] { background: var(--accent); border-color: white; color: #17130e }
+.cs-bass small { font-size: .81em; letter-spacing: 0 }
+.cs-room-fx {
+  position: absolute; top: 17%; right: calc(50% + min(25dvh,16vw) + 16px);
+  transform: translateY(-50%); z-index: 2; width: clamp(168px,18vw,226px);
+  border-radius: 16px; border: 1px solid #dcbf9299; background: #1c1714f5; color: #fff4dd;
+  padding: 10px 14px 13px; box-shadow: 0 8px 24px #25170855; font-size: 13px;
+}
+.cs-room-fx div { display: flex; align-items: center; gap: .45em; font-variant-numeric: tabular-nums }
+.cs-room-fx strong { white-space: nowrap }
+.cs-room-fx input:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px }
+.cs-room-fx b { color: var(--accent) }
+.cs-room-fx button { background: #fff2; border-radius: 18px; margin-left: auto; padding: 7px 10px; font-weight: 650 }
+.cs-room-fx input { display: block; width: 100%; margin: 0; height: 34px; accent-color: var(--accent); cursor: ew-resize }
+.cs-room-fx span { display: block; text-align: center; font-size: clamp(11px,1vw,13px); white-space: nowrap }
+.cs-room-fx .cs-pinch-guide, .cs-mirror:has([data-grab=true]:not([hidden])) + .cs-room-fx .cs-palm-guide { display: none }
+.cs-mirror:has([data-grab=true]:not([hidden])) + .cs-room-fx .cs-pinch-guide { display: block }
+@media (max-width: 760px) and (orientation: portrait), (max-aspect-ratio: 4/5) {
+  .cs-deck .cs-bass { top: 84px; right: 3px; width: 66px; height: 66px; font-size: 16px }
+}
+@media (max-aspect-ratio: 6/5), (max-width: 730px) and (min-height: 480px) {
+  .cs-mirror:has(+ .cs-room-fx) { left: 26%; top: 18% }
+  .cs-room-fx { left: 50%; top: 18%; width: min(47vw,245px); right: auto }
+}
+@media (max-width: 760px), (max-height: 540px) {
+  .cs-room-fx { padding: 5px 7px 9px; font-size: 11px; border-radius: 12px }
+  .cs-room-fx div { gap: 4px }
+  .cs-room-fx button { padding: 6px 8px }
+  .cs-room-fx input { height: 29px }
+  .cs-room-fx span { font-size: 10px }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .cs-room-fx { width: 146px; right: calc(50% + 25dvh + 8px); top: 17%; left: auto }
+  .cs-mirror:has(+ .cs-room-fx) { left: 50%; top: 16% }
+  .cs-room-fx button { padding: 5px 7px }
 }

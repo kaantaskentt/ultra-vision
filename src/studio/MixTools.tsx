@@ -41,7 +41,7 @@ export function MixTools({ initialDeck, mixer, close, follow, onFollow }: Props)
         <button aria-pressed={swapped} onClick={mixer.swapPerformanceHands}>Swap hands</button>
       </div>
       <label className="cs-camera-opt"><input type="checkbox" checked={follow} onChange={e => onFollow(e.target.checked)} />Follow deck after blend</label>
-      <footer>Point and pinch to turn Reverb on or off. Open your volume hand to adjust it. Relax your fingers to hold.</footer>
+      <footer>Pinch to select Reverb. Raise your open {swapped ? 'right' : 'left'} palm for more, lower it for less. Relax to hold. Pinch again to exit.</footer>
     </> : <div key={id} className={'cs-strip cs-' + id}>
       <PerformanceWaveform deckId={id} deck={deck} onSeek={time => mixer.seek(id, time)}
         onSetCue={() => mixer.setCuePoint(id)} onToggleLoop={() => void mixer.toggleBeatLoop(id)}
@@ -50,6 +50,12 @@ export function MixTools({ initialDeck, mixer, close, follow, onFollow }: Props)
         <input type="range" aria-label={name + ' channel level'} min={0} max={100} value={deck.volume}
           onChange={e => { mixer.claimManualControl('volume', id); mixer.setDeckVolume(id, e.target.valueAsNumber) }} />
         <b>{deck.volume}%</b>
+      </label>
+      <label className="cs-slider">Bass
+        <input type="range" aria-label={name + ' bass'} min={-24} max={0}
+          aria-valuetext={deck.bassDb + ' dB'} value={deck.bassDb}
+          onChange={e => mixer.setDeckBass(id, e.target.valueAsNumber)} />
+        <b>{deck.bassDb} dB</b>
       </label>
       <div className="cs-row">
         <label>Effect
@@ -76,7 +82,9 @@ export function MixTools({ initialDeck, mixer, close, follow, onFollow }: Props)
         <summary>Tempo &amp; beat alignment</summary>
         <div className="cs-row">
           <button disabled={!deck.loaded || looping} aria-label={name + ' tap BPM'} onClick={() => mixer.tapTempo(id)}>Tap BPM</button>
-          <button aria-pressed={mixer.bpmSyncActive} disabled={looping} onClick={() => mixer.syncDeck(id)}>BPM sync</button>
+          <button aria-pressed={mixer.bpmSyncTarget === id} disabled={looping || mixer.bpmSyncMaster === id} onClick={() => mixer.syncDeck(id)}>
+            {mixer.bpmSyncMaster === id ? 'Lead' : mixer.bpmSyncTarget === id ? 'Sync off' : 'BPM sync'}
+          </button>
           {mixer.bpmSyncActive && <button onClick={mixer.alignBeats}>Align beats</button>}
           {deck.tempo !== 0 && !mixer.bpmSyncActive && <button onClick={() => mixer.restoreTempo(id)}>Restore BPM</button>}
         </div>

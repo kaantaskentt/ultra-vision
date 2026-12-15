@@ -144,6 +144,7 @@ function studioVideo(root: HTMLElement, current: () => Mixer, camera: boolean): 
         }
         pad('.cs-deck-head button', 'DECK ' + id.toUpperCase(), mixer.activeDeck === id)
         pad('.cs-deck-head button:nth-child(2)', 'LOAD')
+        pad('.cs-bass', deck.bassDb ? deck.bassDb + ' dB' : 'BASS', deck.bassDb < 0, true)
         pad('.cs-sync', mixer.bpmSyncMaster === id ? 'LEAD' : 'SYNC', mixer.bpmSyncTarget === id, true)
         pad('.cs-transport button:first-child', 'CUE', false, true)
         pad('.cs-transport button:last-child', deck.playing ? 'Ⅱ' : '▶', deck.playing, true)

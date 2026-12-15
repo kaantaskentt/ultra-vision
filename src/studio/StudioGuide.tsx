@@ -35,12 +35,12 @@ export function StudioGuide({ swapped, close }: { swapped: boolean; close: () =>
     [
       ['Play a track', 'Start the demo or use Load to choose an audio file. Tap a platter to select its deck.'],
       ['Move between songs', 'Blend starts the next deck and fades it in. For a manual mix, play both tracks and slide the crossfader.'],
-      ['Match the tempo', 'Sync on B matches its BPM to A. Press again to undo. Find cues, loops and beat alignment in Mix tools.'],
+      ['Match the tempo', 'With B playing, tap Sync on A. Start A to align the beats. Tap Bass to cut the low end, then tap again to restore it.'],
     ],
     [
       ['Start camera', 'Hold an open palm steady until the green bar fills. Your camera stays on this device.'],
       ['Control the selected deck', 'Raise or lower your ' + level + ' palm for volume. Turn your ' + filter + ' wrist for filter. Relax to hold the level and release the filter.'],
-      ['Add Reverb', 'Point anywhere in the camera. Pinch when Reverb turns green. Your ' + level + ' palm now controls depth. Point and pinch again to exit.'],
+      ['Add Reverb', 'Point anywhere in the camera. Pinch when Reverb turns green. Raise your open ' + level + ' palm for more, lower it for less. Relax to hold. Pinch again to exit.'],
     ],
     [
       ['Choose what to capture', 'Casa video shows the decks with an optional camera. Choose Audio only for just the music. No microphone is used.'],

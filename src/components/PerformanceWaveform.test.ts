@@ -20,6 +20,7 @@ function deck(overrides: Partial<DeckState> = {}): DeckState {
     loopMessage: null,
     duration: 8,
     error: null,
+    bassDb: 0,
     filter: 50,
     loaded: true,
     name: 'Neon Pulse',

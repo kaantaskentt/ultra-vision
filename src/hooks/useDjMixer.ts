@@ -8,7 +8,7 @@ import {
   signalPeakPercent,
 } from '../lib/djAudio'
 export { bipolarFilterFrequencies, bipolarFilterResonance, channelGainFromPercent } from '../lib/djAudio'
-import { alignedBeatTime } from '../lib/beatAlignment'
+import { alignedBeatTime, settleBeatStart } from '../lib/beatAlignment'
 import type { BeatLoopRange, createDeckLoop } from '../lib/deckLoop'
 import type { DjEffect, createDeckEffects } from '../lib/djEffects'
 import type { AirMixMode, AirMixSourceKind } from '../lib/airMixTransition'
@@ -84,6 +84,7 @@ export type DeckState = {
   loopPending: boolean
   loopMessage: string | null
   volume: number
+  bassDb: number
   filter: number
   tempo: number
   bpm: number | null
@@ -102,6 +103,7 @@ export type DeckState = {
 type DeckNodes = {
   input: GainNode
   mediaGain: GainNode
+  bass: BiquadFilterNode | null
   filter: ReturnType<typeof createDeckFilter>
   analysers: AnalyserNode[]
   volume: GainNode
@@ -378,6 +380,7 @@ function initialDeckState(): DeckState {
     loopPending: false,
     loopMessage: null,
     volume: DJ_NEUTRAL_VALUES.volume,
+    bassDb: 0,
     filter: DJ_NEUTRAL_VALUES.filter,
     tempo: DJ_NEUTRAL_VALUES.tempo,
     bpm: null,
@@ -568,6 +571,14 @@ export function useDjMixer(studio = false) {
     decksRef.current = next
     setDecks(next)
   }, [])
+
+  const setDeckBass = useCallback((id: DeckId, db: number) => {
+    if (!studio || !Number.isFinite(db)) return
+    const bassDb = Math.round(clamp(db, -24, 0))
+    const bass = nodesRef.current[id]?.bass
+    if (bass) bass.gain.setTargetAtTime(bassDb, audioContextRef.current!.currentTime, 0.018)
+    patchDeck(id, { bassDb })
+  }, [patchDeck, studio])
 
   const setDeckFilter = useCallback(
     (id: DeckId, value: number, timeConstant = 0.045) => {
@@ -854,7 +865,16 @@ export function useDjMixer(studio = false) {
         const mediaGain = context.createGain()
         source.connect(mediaGain)
         mediaGain.connect(input)
-        const filter = createDeckFilter(context, input, decksRef.current[id].filter)
+        // Both the media element and loop player feed input. The shelf precedes
+        // both filter paths and the FX send, including the dry center position.
+        const bass = studio ? context.createBiquadFilter() : null
+        if (bass) {
+          bass.type = 'lowshelf'
+          bass.frequency.value = 180
+          bass.gain.value = decksRef.current[id].bassDb
+          input.connect(bass)
+        }
+        const filter = createDeckFilter(context, bass ?? input, decksRef.current[id].filter)
         const splitter = context.createChannelSplitter(2)
         const samples = new Float32Array(2_048)
         const analysers = [0, 1].map((channel) => {
@@ -872,6 +892,7 @@ export function useDjMixer(studio = false) {
         nodesRef.current[id] = {
           input,
           mediaGain,
+          bass,
           filter,
           analysers,
           volume,
@@ -1087,6 +1108,7 @@ export function useDjMixer(studio = false) {
       context.currentTime,
       0.035,
     )
+    nodes.bass?.gain.setTargetAtTime(0, context.currentTime, 0.018)
     nodes.filter.set(DJ_NEUTRAL_VALUES.filter, 0.035)
   }, [])
 
@@ -1949,6 +1971,7 @@ export function useDjMixer(studio = false) {
       }
       const hands = trackedHandsRef.current
       const swapped = performanceHandsSwappedRef.current
+      if (studio && deck !== activeDeckRef.current) return
       if (control === 'volume') {
         manualHandLocksRef.current.volume = isMixingHand(swapped ? hands.right : hands.left, true) ? performance.now() : null
         handPositionGesturesRef.current[deck] = null
@@ -2021,7 +2044,7 @@ export function useDjMixer(studio = false) {
     patchDeck(masterId, { error: null })
     patchDeck(targetId, {
       error: null,
-      bpmStatus: `Tempo matched to ${targetEffectiveBpm.toFixed(1)} BPM · align the downbeat manually`,
+      bpmStatus: `Tempo matched to ${targetEffectiveBpm.toFixed(1)} BPM`,
     })
     const message = `${deckLabel(targetId)} follows ${deckLabel(masterId)} at ${targetEffectiveBpm.toFixed(1)} BPM`
     setBpmSyncMessage(message)
@@ -2041,9 +2064,10 @@ export function useDjMixer(studio = false) {
       setBpmSyncMessage('Start both decks, then align their beats. Keep the incoming deck quiet with the crossfader.')
       return false
     }
-    const reliable = (deck: DeckState) => deck.sourceKind === 'demo' || deck.beatGridConfidence >= 0.65
+    const reliable = (deck: DeckState) => deck.authoredBarOffsetSeconds !== null ||
+      (deck.beatGridConfidence >= 0.65 && deck.beats.length > 0)
     if (!sourceAudio || !targetAudio || !source.bpm || !target.bpm || !reliable(source) || !reliable(target)) {
-      setBpmSyncMessage('A reliable beat grid is needed. Use the waveform to align by ear.')
+      setBpmSyncMessage('Tempo only · No reliable beat grid. Align by ear.')
       return false
     }
     const time = alignedBeatTime(
@@ -2053,8 +2077,10 @@ export function useDjMixer(studio = false) {
     )
     if (time === null) { setBpmSyncMessage('No matching beat inside this track. Move away from its edge and retry.'); return false }
     try {
-      targetAudio.currentTime = time
-      patchDeck(snapshot.targetId, { currentTime: time })
+      if (Math.abs(time - targetAudio.currentTime) > 0.008) {
+        targetAudio.currentTime = time
+        patchDeck(snapshot.targetId, { currentTime: time })
+      }
       setBpmSyncMessage(`${deckLabel(snapshot.targetId)} beat aligned once · listen and nudge if needed`)
       return true
     } catch {
@@ -2062,6 +2088,22 @@ export function useDjMixer(studio = false) {
       return false
     }
   }, [patchDeck])
+
+  // Run once per transport start or new sync pair. A manual jog remains
+  // authoritative afterwards, and the lead deck never moves.
+  useEffect(() => {
+    if (!studio || !bpmSync || bpmSyncRef.current !== bpmSync) return
+    if (!decks.a.playing || !decks.b.playing) {
+      setBpmSyncMessage(deckLabel(bpmSync.targetId) + ' tempo matched · Play both to align')
+      return
+    }
+    if (!alignBeats()) return
+    const source = audioElementsRef.current[bpmSync.masterId]!
+    const target = audioElementsRef.current[bpmSync.targetId]!
+    const sourceDeck = decksRef.current[bpmSync.masterId]
+    const targetDeck = decksRef.current[bpmSync.targetId]
+    return settleBeatStart(source, target, sourceDeck, targetDeck)
+  }, [studio, bpmSync, decks.a.playing, decks.b.playing, alignBeats])
 
   const resetControl = useCallback(
     (control: DjControl = selectedControl, deck: DeckId = activeDeck) => {
@@ -2098,6 +2140,7 @@ export function useDjMixer(studio = false) {
     setCrossfader(DJ_NEUTRAL_VALUES.crossfader)
     for (const id of DECK_IDS) {
       setDeckVolume(id, DJ_NEUTRAL_VALUES.volume)
+      setDeckBass(id, 0)
       setDeckFilter(id, DJ_NEUTRAL_VALUES.filter)
       applyDeckTempo(id, DJ_NEUTRAL_VALUES.tempo)
       patchDeck(id, {
@@ -2112,6 +2155,7 @@ export function useDjMixer(studio = false) {
     disarmGesture,
     patchDeck,
     setCrossfader,
+    setDeckBass,
     setDeckFilter,
     setDeckVolume,
   ])
@@ -2204,7 +2248,12 @@ export function useDjMixer(studio = false) {
       patchDeck(id, {
         bpm: bpm ?? decksRef.current[id].bpm,
         bpmStatus: bpm ? `${bpm} BPM tapped` : 'Keep tapping on the beat',
-        ...(bpm ? buildBeatGrid(decksRef.current[id].duration, bpm, decksRef.current[id].beats[0]?.timeSeconds ?? 0) : {}),
+        ...(bpm ? {
+          ...buildBeatGrid(decksRef.current[id].duration, bpm, decksRef.current[id].beats[0]?.timeSeconds ?? 0),
+          // The authored phase belongs to the original clock, not the tapped BPM.
+          authoredBarOffsetSeconds: null,
+          authoredBeatsPerBar: null,
+        } : {}),
         beatGridConfidence: 0,
       })
     },
@@ -2243,6 +2292,9 @@ export function useDjMixer(studio = false) {
       }
       const previousDeck = activeDeckRef.current
       if (previousDeck === deck) return
+      // The previous deck's manual takeover must never lock the next wrist.
+      // Both new controls still pick up relative to the next open-palm sample.
+      if (studio) manualHandLocksRef.current = { volume: null, filter: null }
       const wasFiltering = handFilterGesturesRef.current[previousDeck].phase !== 'idle'
       for (const id of DECK_IDS) resetHandGestureSession(id)
       if (wasFiltering) {
@@ -2254,7 +2306,7 @@ export function useDjMixer(studio = false) {
         `${deckLabel(deck)} selected · left hand volume · right hand filter`,
       )
     },
-    [resetHandGestureSession, setDeckFilter],
+    [resetHandGestureSession, setDeckFilter, studio],
   )
 
   const togglePerformanceControl = useCallback(
@@ -2343,7 +2395,7 @@ export function useDjMixer(studio = false) {
       function updateManualLock(control: PerformanceControl, hand: HandSummary | null) {
         const lastSeen = manual[control]
         if (lastSeen === null) return
-        if (now - lastSeen >= GESTURE_CLUTCH_LOST_RELEASE_MS || (hand && !isMixingHand(hand, true))) {
+        if (now - lastSeen >= GESTURE_CLUTCH_LOST_RELEASE_MS || (hand && !isMixingHand(hand, !studio))) {
           manual[control] = null
         } else if (hand) {
           manual[control] = now
@@ -2854,6 +2906,8 @@ export function useDjMixer(studio = false) {
     gestureStatus,
     gesturePhase,
     gestureReleaseRequired,
+    filterLocked: manualHandLocksRef.current.filter !== null,
+    levelLocked: manualHandLocksRef.current.volume !== null,
     volumeHeld: Boolean(handPositionGesturesRef.current[activeDeck]),
     filterHeld: handFilterGesturesRef.current[activeDeck].phase === 'armed',
     gestureEngaged: gesturePhase === 'armed',
@@ -2881,6 +2935,7 @@ export function useDjMixer(studio = false) {
     seek,
     jumpToPhrase,
     setDeckVolume,
+    setDeckBass,
     setDeckFilter,
     setCrossfader,
     claimManualControl,

@@ -121,6 +121,7 @@ class FakeAudioContext {
       type: 'lowpass',
       Q: audioParam(),
       frequency: audioParam(),
+      gain: audioParam(),
       connect: vi.fn(),
     } as unknown as BiquadFilterNode
   }

@@ -36,6 +36,7 @@ class FakeAudioContext {
       type: 'lowpass',
       Q: audioParam(),
       frequency: audioParam(),
+      gain: audioParam(),
       connect: vi.fn(),
     } as unknown as BiquadFilterNode
   }
@@ -185,6 +186,43 @@ describe('DJ mixer Air Mix lifecycle', () => {
     if (mounted) await act(async () => root.unmount())
     vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+
+  it('aligns A to a running B whether sync is pressed before or after A starts', async () => {
+    await act(async () => {
+      root.render(<Harness studio audioA={audioA} audioB={audioB} onUpdate={mixer => { current = mixer }} />)
+    })
+    await act(async () => {
+      for (const id of ['a', 'b'] as const) {
+        await current.loadFile(id, new File(['audio'], id + '.wav', { type: 'audio/wav' }), {
+          sourceKind: 'demo', knownBpm: id === 'a' ? 128 : 127,
+          authoredBarOffsetSeconds: id === 'a' ? .045 : .199, authoredBeatsPerBar: 4,
+        })
+      }
+      await current.togglePlayback('b')
+    })
+    const checkAligned = (source: number) => {
+      const delta = (audioA.currentTime - .045) * 128 / 60 - (audioB.currentTime - .199) * 127 / 60
+      expect(delta).toBeCloseTo(Math.round(delta), 7)
+      expect(audioB.currentTime).toBe(source)
+      expect(audioB.playbackRate).toBe(1)
+      expect(audioA.playbackRate).toBeCloseTo(127 / 128)
+    }
+    audioB.currentTime = 8.39
+    await act(async () => current.syncDeck('a'))
+    expect(audioA.currentTime).toBe(0)
+    await act(async () => current.togglePlayback('a'))
+    checkAligned(8.39)
+    await act(async () => current.syncDeck('a'))
+    audioB.currentTime = 9.56
+    await act(async () => current.syncDeck('a'))
+    checkAligned(9.56)
+    await act(async () => current.togglePlayback('a'))
+    audioB.currentTime = 11.21
+    await act(async () => current.togglePlayback('a'))
+    checkAligned(11.21)
+    await act(async () => current.syncDeck('a'))
+    expect(audioA.playbackRate).toBe(1)
   })
 
   it('holds both playheads on a Casa takeover, then allows a return to original tempo', async () => {

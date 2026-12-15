@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { alignedBeatTime } from './beatAlignment'
+import { describe, expect, it, vi } from 'vitest'
+import { alignedBeatTime, settleBeatStart } from './beatAlignment'
 import { matchedTempoPercent } from '../hooks/useDjMixer'
 
 describe('beat clock alignment', () => {
@@ -26,4 +26,34 @@ describe('beat clock alignment', () => {
     const beatsAfterTenMinutes = (126 * (1 + tempo / 100)) * 10
     expect(beatsAfterTenMinutes).toBeCloseTo(1200, 10)
   })
+})
+
+it('trims a stable seek delay briefly and hands the clock back immediately on a jog', () => {
+  vi.useFakeTimers()
+  try {
+    const grid = { bpm: 120, authoredBarOffsetSeconds: 0, beats: [] }
+    const audio = (time: number) => Object.assign(new EventTarget(), {
+      currentTime: time, duration: 180, paused: false, seeking: false, playbackRate: 1,
+    }) as HTMLAudioElement
+    const lead = audio(10.024)
+    const target = audio(2)
+    const cancel = settleBeatStart(lead, target, grid, grid)
+    vi.advanceTimersByTime(400)
+    expect(target.playbackRate).toBeCloseTo(1.02)
+    expect(lead.playbackRate).toBe(1)
+    vi.advanceTimersByTime(1300)
+    expect(target.playbackRate).toBe(1)
+    cancel()
+    settleBeatStart(lead, target, grid, grid)
+    vi.advanceTimersByTime(400)
+    target.dispatchEvent(new Event('seeking'))
+    expect(target.playbackRate).toBe(1)
+    expect(vi.getTimerCount()).toBe(0)
+    target.currentTime = 2.23
+    settleBeatStart(lead, target, grid, grid)
+    vi.advanceTimersByTime(400)
+    expect(target.playbackRate).toBe(1)
+  } finally {
+    vi.useRealTimers()
+  }
 })
