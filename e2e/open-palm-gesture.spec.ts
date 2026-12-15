@@ -7,7 +7,8 @@ test('synthetic open palm reaches the simplified controls without a pickup jump'
   await expect(page.getByRole('region', { name: 'Deck A waveform' })).toBeVisible()
   await page.getByRole('button', { name: 'Start camera' }).click()
   await expect(page.getByText('Live on device', { exact: true })).toBeVisible({ timeout: 180_000 })
-  await expect(page.locator('.uv-live-readout strong')).toContainText('LEFT DETECTED')
+  // The fixture shows a palm facing the camera with its thumb on raw image right.
+  await expect(page.locator('.uv-live-readout strong')).toContainText('RIGHT DETECTED')
 
   const volume = page.getByRole('button', { name: /^Volume\./ })
   const filter = page.getByRole('button', { name: /^Filter\./ })

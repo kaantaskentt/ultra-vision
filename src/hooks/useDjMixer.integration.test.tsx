@@ -272,12 +272,9 @@ function trackedHand(
   options: { y?: number; wristAngle?: number; fingers?: number } = {},
 ): HandSummary {
   const fingers = options.fingers ?? 5
-  // Inference receives raw, unmirrored video, so MediaPipe's selfie-oriented
-  // handedness label is opposite the physical hand used by the test scenario.
-  const rawLabel = physicalHand === 'Left' ? 'Right' : 'Left'
   return {
     id: `${physicalHand}-0`,
-    label: rawLabel,
+    label: physicalHand,
     count: fingers,
     raised: {
       thumb: fingers >= 5,
@@ -481,8 +478,8 @@ describe('DJ mixer filter gesture integration', () => {
       })
       expect(current.decks.a.volume).toBe(50)
       expect(current.decks.a.filter).toBe(50)
-      expect(current.trackedHands.left?.label).toBe('Right')
-      expect(current.trackedHands.right?.label).toBe('Left')
+      expect(current.trackedHands.left?.label).toBe('Left')
+      expect(current.trackedHands.right?.label).toBe('Right')
       expect(current.performanceControls).toEqual({ volume: true, filter: true })
     }
     await act(async () => {

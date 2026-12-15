@@ -33,11 +33,9 @@ export function createHandAssignmentState(): HandAssignmentState {
 
 export function physicalSlotForRawHandedness(label: string): HandSlot | null {
   const normalized = label.trim().toLowerCase()
-  // HandLandmarker sees the unmirrored video frame, while MediaPipe handedness
-  // labels assume mirrored selfie input. Swap the raw label once at the
-  // performance ownership boundary: physical left and right retain stable slots.
-  if (normalized === 'right') return 'left'
-  if (normalized === 'left') return 'right'
+  // Tasks Vision receives the original camera frame. Its labels already
+  // identify the physical hand. Only the preview and pointer X are mirrored.
+  if (normalized === 'left' || normalized === 'right') return normalized
   return null
 }
 

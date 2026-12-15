@@ -53,6 +53,27 @@ test('Casa entrance, sound, hand pickup, manual mixing and release', async ({ pa
   await button('Start camera').click()
   await expect(page.locator('.cs-mirror')).toHaveAttribute('data-live', 'true', { timeout: 120_000 })
   await expect(page.locator('.cs-mirror')).toContainText('Engaged', { timeout: 180_000 })
+  // Real model on the synthetic right palm. The camera mirror must never
+  // exchange the two hands. Only the explicit Swap hands button may do so.
+  const feedback = page.locator('.cs-coach small')
+  await expect(feedback).toContainText('R ↻')
+  await button('Deck A reverb').click()
+  await expect(page.locator('.cs-palm-guide')).toContainText('Left palm')
+  await expect(feedback).toContainText('R ↻')
+  await expect(page.locator('.cs-level')).toHaveCount(0)
+  const swap = async () => {
+    await button('Mix tools').click()
+    await button('Hands').click()
+    await button('Swap hands').click()
+    await button('Close mix tools').click()
+  }
+  await swap()
+  await expect(page.locator('.cs-palm-guide')).toContainText('Right palm')
+  await expect(feedback).toContainText('R ↕ Rev')
+  await expect(page.locator('.cs-level')).toBeVisible()
+  await swap()
+  await expect(feedback).toContainText('R ↻')
+  await button('Turn off Reverb on Deck A').click()
   await expect(page.getByLabel('Deck A volume')).toHaveValue('82')
   await expect(filter).toHaveValue('50')
   await button('Control Deck B').click()
@@ -192,9 +213,9 @@ test('Casa wrist pickup and fingertip FX follow simulated hand landmarks', async
           if (pose === 'open' && document.body.dataset.duo) {
             const other = points.map(p => ({x: p.x - .28, y: p.y - wrist + .55, z: 0}))
             if (document.body.dataset.duo === 'turn') other[0].x = .30
-            return { handedness: [[{categoryName: 'Right'}], [{categoryName: 'Left'}]], landmarks: [points, other] }
+            return { handedness: [[{categoryName: 'Left'}], [{categoryName: 'Right'}]], landmarks: [points, other] }
           }
-          return { handedness: [[{categoryName: 'Right'}]], landmarks: [points] }
+          return { handedness: [[{categoryName: 'Left'}]], landmarks: [points] }
         }
       }) }
     `,
