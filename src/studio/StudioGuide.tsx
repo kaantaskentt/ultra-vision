@@ -21,7 +21,7 @@ function Illustration({ page, swapped }: { page: number; swapped: boolean }) {
   </div>
 }
 
-export function StudioGuide({ swapped, close }: { swapped: boolean; close: () => void }) {
+export function StudioGuide({ swapped, close, duo }: { duo?: boolean; swapped: boolean; close: () => void }) {
   const [page, setPage] = useState(0)
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -36,9 +36,16 @@ export function StudioGuide({ swapped, close }: { swapped: boolean; close: () =>
       ['Play a track', 'Start the demo or use Load to choose an audio file. Tap a platter to select its deck.'],
       ['Move between songs', 'Blend starts the next deck and fades it in. For a manual mix, play both tracks and slide the crossfader.'],
       ['Match the tempo', 'With B playing, tap Sync on A. Start A to align the beats. Tap Bass to cut the low end, then tap again to restore it.'],
+      ...(duo ? [
+        ['Hot cues', 'Tap A–D to save a position. Tap again to play from it. Hold or Shift-click to clear.'],
+        ['FX strip', 'Select a deck, choose an effect with the arrows and tap On/off. Drag Depth to blend it in. The small deck knob adjusts rate or reverb depth.'],
+      ] : [
+      ['Turn FX', 'Tap a pad, then drag the knob between Cue and Play. Raise it for faster repeats, a faster sweep or deeper Reverb. Tap the lit pad to exit.'],
+      ]),
     ],
     [
-      ['Start camera', 'Hold an open palm steady until the green bar fills. Your camera stays on this device.'],
+      ['Start camera', 'Hold an open palm steady until the green bar fills. On desktop, drag the top grip to move your preview. Use the curved arrow beside it to recenter.'],
+      ...(duo ? [['Resize the camera', 'Tap the upper-left arrows to expand or restore. Drag them outwards to enlarge, or inwards to shrink.']] : []),
       ['Control the selected deck', 'Raise or lower your ' + level + ' palm for volume. Turn your ' + filter + ' wrist for filter. Relax to hold the level and release the filter.'],
       ['Add Reverb', 'Point anywhere in the camera. Pinch when Reverb turns green. Raise your open ' + level + ' palm for more, lower it for less. Relax to hold. Pinch again to exit.'],
     ],

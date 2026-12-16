@@ -25,6 +25,7 @@ function deck(overrides: Partial<DeckState> = {}): DeckState {
     loaded: true,
     name: 'Neon Pulse',
     overview: [0.5],
+    structure: null,
     playing: false,
     sourceKind: 'demo',
     tempo: 0,

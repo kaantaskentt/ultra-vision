@@ -2,6 +2,7 @@ import { Hand, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { PerformanceWaveform } from '../components/PerformanceWaveform'
 import type { DjEffect } from '../lib/djEffects'
+import { PhraseMap } from './TrackSections'
 import type { Mixer } from './Console'
 
 type Props = { initialDeck: 'a' | 'b'; mixer: Mixer; close: () => void; follow: boolean; onFollow: (value: boolean) => void }
@@ -46,6 +47,7 @@ export function MixTools({ initialDeck, mixer, close, follow, onFollow }: Props)
       <PerformanceWaveform deckId={id} deck={deck} onSeek={time => mixer.seek(id, time)}
         onSetCue={() => mixer.setCuePoint(id)} onToggleLoop={() => void mixer.toggleBeatLoop(id)}
         getPlaybackTime={() => mixer.getPlaybackTime(id)} />
+      <PhraseMap deck={deck} seek={seconds => mixer.seek(id, seconds)} />
       <label className="cs-slider">Volume
         <input type="range" aria-label={name + ' channel level'} min={0} max={100} value={deck.volume}
           onChange={e => { mixer.claimManualControl('volume', id); mixer.setDeckVolume(id, e.target.valueAsNumber) }} />

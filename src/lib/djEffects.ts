@@ -1,9 +1,11 @@
+import { isRepeat, repeatBeats, snapRate, sweepHz } from './fxDial'
+
 export type DjEffect = 'phaser' | 'flanger' | 'echo' | 'delay' | 'reverb'
 
-/** Echo is a filtered quarter-note repeat; delay is a clean eighth-note repeat. */
-export function effectTiming(bpm: number | null) {
+/** Default to a quarter-note echo and an eighth-note delay. */
+export function effectTiming(bpm: number | null, rate = 50) {
   const tempo = bpm && Number.isFinite(bpm) && bpm >= 40 && bpm <= 300 ? bpm : 120
-  return { echo: 60 / tempo, delay: 30 / tempo }
+  return { echo: 60 / tempo * repeatBeats('echo', rate).beats, delay: 60 / tempo * repeatBeats('delay', rate).beats }
 }
 
 export function effectMix(amount: number) {
@@ -28,7 +30,7 @@ export function createDeckEffects(context: AudioContext, input: AudioNode, outpu
   const retired = new Map<ReturnType<typeof createBranch>, ReturnType<typeof setTimeout>>()
   const ramp = (param: AudioParam, value: number) => param.setTargetAtTime(value, context.currentTime, 0.018)
 
-  function createBranch(effect: DjEffect, bpm: number | null) {
+  function createBranch(effect: DjEffect, bpm: number | null, rate: number) {
     const send = context.createGain()
     const wet = context.createGain()
     wet.gain.value = 0
@@ -62,7 +64,7 @@ export function createDeckEffects(context: AudioContext, input: AudioNode, outpu
         convolver.connect(wet)
       } else if (effect === 'phaser') {
         const lfo = context.createOscillator()
-        lfo.frequency.value = 0.22
+        lfo.frequency.value = sweepHz(effect, rate)
         lfo.start()
         oscillators.push(lfo)
         let last: AudioNode = send
@@ -81,10 +83,10 @@ export function createDeckEffects(context: AudioContext, input: AudioNode, outpu
         }
         last.connect(wet)
       } else {
-        delay = context.createDelay(2)
+        delay = context.createDelay(effect === 'echo' ? 3 : 2)
         const feedback = context.createGain()
         feedback.gain.value = effect === 'flanger' ? 0.25 : effect === 'echo' ? 0.38 : 0.26
-        delay.delayTime.value = effect === 'flanger' ? 0.006 : effectTiming(bpm)[effect]
+        delay.delayTime.value = effect === 'flanger' ? 0.006 : effectTiming(bpm, rate)[effect]
         send.connect(delay)
         delay.connect(wet)
         // All feedback loops contain a DelayNode and stay well below unity gain.
@@ -98,7 +100,7 @@ export function createDeckEffects(context: AudioContext, input: AudioNode, outpu
         if (effect === 'flanger') {
           const lfo = context.createOscillator()
           const depth = context.createGain()
-          lfo.frequency.value = 0.16
+          lfo.frequency.value = sweepHz(effect, rate)
           depth.gain.value = 0.003
           lfo.connect(depth)
           depth.connect(delay.delayTime)
@@ -115,9 +117,10 @@ export function createDeckEffects(context: AudioContext, input: AudioNode, outpu
     }
 
     return {
-      effect, send, wet,
-      setTempo(bpm: number | null) {
-        if (delay && (effect === 'echo' || effect === 'delay')) ramp(delay.delayTime, effectTiming(bpm)[effect])
+      effect, send, wet, rate,
+      update(bpm: number | null, nextRate: number) {
+        if (effect === 'flanger' || effect === 'phaser') ramp(oscillators[0].frequency, sweepHz(effect, nextRate))
+        if (delay && (effect === 'echo' || effect === 'delay')) ramp(delay.delayTime, effectTiming(bpm, rate)[effect])
       },
       dispose() {
         input.disconnect(send)
@@ -127,11 +130,14 @@ export function createDeckEffects(context: AudioContext, input: AudioNode, outpu
   }
 
   return {
-    set(effect: DjEffect | null, amount: number, bpm: number | null) {
+    set(effect: DjEffect | null, amount: number, bpm: number | null, dial = 50) {
       if (disposed) return
-      if (active?.effect !== effect) {
+      const rate = effect ? snapRate(effect, dial) : 50
+      // Crossfade between taps on a beat change. Sliding a running delay's
+      // read head over a whole beat produces an unwanted pitch bend.
+      if (active?.effect !== effect || (isRepeat(effect) && active.rate !== rate)) {
         // Construct first: if a browser rejects a node the current audio stays intact.
-        const next = effect ? createBranch(effect, bpm) : null
+        const next = effect ? createBranch(effect, bpm, rate) : null
         if (active) {
           const old = active
           ramp(old.wet.gain, 0)
@@ -142,7 +148,7 @@ export function createDeckEffects(context: AudioContext, input: AudioNode, outpu
       }
       const mix = effectMix(active ? amount : 0)
       ramp(dry.gain, mix.dry)
-      if (active) { ramp(active.wet.gain, mix.wet); active.setTempo(bpm) }
+      if (active) { ramp(active.wet.gain, mix.wet); active.update(bpm, rate) }
     },
     dispose() {
       if (disposed) return

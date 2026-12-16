@@ -50,6 +50,8 @@ describe('bundled demo loader', () => {
         { credentials: 'same-origin', signal },
       ],
     ])
+    expect(tracks[0].authoredDropSeconds).toBe(14)
+    expect(tracks[1].authoredDropSeconds).toBeCloseTo(13.333)
     expect(tracks.map(({ beatsPerBar, bpm, file, firstBarSeconds, title }) => ({
       beatsPerBar,
       bpm,

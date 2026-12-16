@@ -1,0 +1,64 @@
+.atelier { position:absolute; inset:0; overflow:hidden; color:#302016; animation:lab-enter .85s cubic-bezier(.2,.65,.18,1) both; background:#c19a72 }
+@keyframes lab-enter { from { transform:translateX(3%) scale(.96); opacity:0 } to { transform:none;opacity:1 } }
+.lab-set { position:absolute; left:50%; top:50%; translate:-50% -50%; width:clamp(100vw,177.68dvh,117vw); height:clamp(100dvh,56.28vw,116dvh); container-type:size }
+.lab-set picture img { display:block; width:100%; height:100% }
+.lab-robot { position:absolute; left:73.09%; top:45.48%; width:32.3%; height:51.01%; transform:translate(-50%,-75%); pointer-events:none }
+.lab-screen { position:absolute; left:14.56%;top:19.32%;width:45.59%;height:45.91%; background:#171817; color:#fff6e2; border-radius:1.53cqw; overflow:hidden; container-type:size }
+.lab-screen > video,.lab-screen > canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; transform:scaleX(-1) }
+.atelier h1 { position:absolute; top:4.5%;left:50%;transform:translateX(-50%); margin:0; font:italic 7.1dvh/1 Georgia,serif; letter-spacing:-.045em; white-space:nowrap; text-shadow:0 2px 17px #ffe8c4 }
+.casa .atelier .house-back { position:absolute; top:max(3%,env(safe-area-inset-top));left:2%; color:#fff7e8 }
+.atelier .house-pause { color:#fff7e8 }
+.house-back svg,.lab-bar svg,.lab-intro button svg { width:1.18em; height:1.18em }
+.lab-intro { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:3cqh; text-align:center; padding:1% 5%; background:#1d1b19 }
+.lab-intro > svg { height:14cqh;width:14cqh;color:#f3cf97;stroke-width:1.4 }
+.lab-intro strong { font-size:clamp(14px,6.8cqh,32px); font-weight:500;letter-spacing:-.035em }
+.lab-intro output { font-size:clamp(11px,3.8cqh,17px); max-height:28%; overflow:auto; color:#f4e1c9 }
+.casa .lab-intro button { font-size:clamp(12px,4.2cqh,20px); font-weight:650; color:#2f2117; background:#fff3d9; border-radius:40px; padding:.7em 1.4em; min-height:38px; margin-top:2cqh }
+.lab-readout { position:absolute; left:16.4%; width:42%; top:69%; translate:0 -50%; display:flex; gap:1.8cqw; align-items:center; font-size:1.19cqw; font-weight:550; white-space:nowrap; font-variant-numeric:tabular-nums }
+.lab-readout canvas { width:6cqw; margin-left:auto; margin-right:-1cqw; height:1.6cqw }
+.lab-light, .lab-hint { position:absolute; background:#20180ecc; padding:.36em .8em; border-radius:24px; font-size:clamp(11px,2.4cqw,18px) }
+.lab-light { top:4%;left:3% }
+.lab-light::before { content:'';display:inline-block; background:#6bf3b2; margin-right:.5em; border-radius:50%; height:.53em; width:.53em }
+.lab-hint { bottom:4%;left:50%;translate:-50% 0;white-space:nowrap }
+.lab-bar { position:absolute; left:50%;transform:translateX(-50%); bottom:max(4dvh,env(safe-area-inset-bottom)); background:#2a1b11eb; color:#fff6e2; padding:6px; border-radius:52px; display:flex; align-items:center; font-size:clamp(14px,2.16dvh,21px); box-shadow:0 5px 18px #32190947; white-space:nowrap }
+.casa .lab-bar button { padding:0 1.5em; min-height:clamp(42px,6dvh,66px); border-radius:40px; transition:background .2s }
+.lab-bar button[aria-pressed=true] { background:#fff4d9;color:#342116 }
+.casa .lab-bar .lab-stop { border-radius:0 40px 40px 0;border-left:1px solid #f9e5bd59; margin-left:.5em }
+@media (max-aspect-ratio:1/1) {
+ .lab-set { width:clamp(100vw,56.28dvh,110vw); height:clamp(100dvh,177.68vw,114dvh) }
+ .lab-robot { left:38.26%; top:33.79%; width:68.85%; height:34.45% }
+ .lab-screen { left:11.8%; top:52.1%; width:76.45%; height:24.2%; border-radius:3cqw }
+ .lab-readout { left:14%;width:72%; top:78.3%;font-size:2.67cqw;gap:3cqw }
+ .lab-readout canvas { width:12cqw;height:3.2cqw }
+ .lab-readout span:last-child { display:none }
+ .atelier h1 { top:7%;font-size:clamp(32px,5dvh,56px) }
+ .casa .atelier .house-back { top:max(2dvh,env(safe-area-inset-top));left:3% }
+ .lab-bar { bottom:max(6dvh,env(safe-area-inset-bottom)) }
+}
+@media(max-width:700px),(max-height:500px) {
+ .casa .lab-bar button { padding:0 1.1em; min-height:38px }
+ .lab-stop span {display:none}
+ .lab-bar {font-size:13px}
+ .casa .lab-bar .lab-stop { padding-inline:.9em }
+ .casa .atelier .house-back,.casa .atelier .house-pause { font-size:12px;min-height:34px;padding:0 12px }
+ .lab-intro output { font-size:11px }
+}
+@media(max-height:520px) and (orientation:landscape) {
+ .lab-set { height:105dvh }
+ .lab-readout { font-size:1.56cqw }
+ .lab-readout span:last-child { display:none }
+ .lab-bar { bottom:3dvh }
+ .atelier h1 {top:3%}
+ .lab-intro > svg {display:none}
+}
+@media(max-aspect-ratio:1/1) and (min-aspect-ratio:2/3){
+ .lab-set { height:115dvh }
+ .lab-screen { background:#171412 }
+ .lab-robot { width:50% }
+ .lab-bar { bottom:3% }
+ .atelier h1 {top:3%}
+}
+@media (max-width:360px) {
+ .atelier h1 {top:9%}
+ .casa .lab-bar button {padding:0 .85em}
+}

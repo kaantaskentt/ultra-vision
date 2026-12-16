@@ -43,6 +43,7 @@ export function PointEffects({ aspect, mixer }: { aspect: number; mixer: Mixer }
     <div ref={surface} hidden className="cs-point-surface" aria-hidden="true"
       style={{ width: 'min(100%, ' + aspect * 100 + 'cqh)', aspectRatio: aspect }}>
       <div className="cs-tip" />
+      {active && <em className="cs-pinch-guide">Move pinch ↑ More ↓ Less</em>}
       <em>{active ? 'Pinch to turn off' : 'Pinch to select'}</em>
     </div>
     <button type="button" className="cs-reverb" aria-label={'Toggle Reverb on deck ' + deck.toUpperCase()}

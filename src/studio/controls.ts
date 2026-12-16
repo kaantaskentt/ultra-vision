@@ -1,5 +1,10 @@
 import { clamp } from '../lib/vision'
 
+export const defaultCameraSize = 36
+export function cameraScale(size: number) {
+  return .58 + .42 * clamp(size, 0, 100) / 100
+}
+
 export function dialAngle(value: number) {
   return (clamp(value, 0, 100) - 50) * 2.7
 }

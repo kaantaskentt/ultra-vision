@@ -1,2 +1,17 @@
-# User-owned material outside the Ultra Vision product scope.
-docs/bofa-sor-ai-project-scope.md
+**/.env*
+**/*.local
+**/*.pem
+**/*.key
+**/*.map
+.git
+.github
+docs
+design-qa.md
+private
+recordings
+e2e
+output
+coverage
+dist
+artifacts
+node_modules

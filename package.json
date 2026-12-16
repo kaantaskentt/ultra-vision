@@ -8,7 +8,7 @@
     "type": "git",
     "url": "git+https://github.com/kaantaskentt/ultra-vision.git"
   },
-  "homepage": "https://ultra-vision.vercel.app",
+  "homepage": "https://casa-by-ultra-vision.vercel.app",
   "bugs": {
     "url": "https://github.com/kaantaskentt/ultra-vision/issues"
   },
@@ -26,7 +26,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build && node scripts/check-bundle-budget.mjs",
+    "build": "tsc -b && vite build && node scripts/check-bundle-budget.mjs && node scripts/check-public-build.mjs",
     "check": "npm run test:coverage && npm run lint && npm run build && npm audit --audit-level=high",
     "lint": "oxlint --deny-warnings --ignore-pattern \"public/vendor/**\"",
     "preview": "vite preview",

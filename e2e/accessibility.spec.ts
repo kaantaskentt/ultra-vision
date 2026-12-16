@@ -217,10 +217,14 @@ test('390px loaded-demo DJ Room meets WCAG A/AA', async ({ page }) => {
 
 test('Casa entrance, controls and recording options meet WCAG A/AA checks', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto('/')
+  await page.goto('/studio')
   const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
   await expect(page.getByRole('button', { name: 'Enter studio' })).toBeVisible()
   await expectNoWcagViolations(page, 'Casa entrance')
+  await press('Vision Lab')
+  await expect(page.getByRole('button', { name: 'Start camera' })).toBeVisible()
+  await expectNoWcagViolations(page, 'Vision Lab')
+  await press('Rooms')
   await press('Enter studio')
   await press('Play demo')
   await expectNoWcagViolations(page, 'Casa desktop')
@@ -231,4 +235,22 @@ test('Casa entrance, controls and recording options meet WCAG A/AA checks', asyn
   await press('Close mix tools')
   await press('Record mix')
   await expectNoWcagViolations(page, 'Casa recorder')
+})
+
+test('Casa landing opens the studio once and keeps the camera off', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 720 })
+    await expectNoWcagViolations(page, 'Casa landing')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    if (width === 390) expect((await page.locator('.uv-shots').boundingBox())!.width).toBeGreaterThan(330)
+  }
+  await page.getByRole('button', { name: 'Hand controls' }).click()
+  await expect(page.getByText(/Raise your left palm/)).toBeVisible()
+  await page.getByRole('main').getByRole('link', { name: 'Enter studio' }).click()
+  await expect(page.locator('.casa')).toHaveAttribute('data-phase', 'mixing')
+  await expect(page.locator('.cs-mirror video')).toHaveJSProperty('srcObject', null)
+  await page.getByRole('button', { name: 'Rooms', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Enter studio' })).toBeVisible()
 })

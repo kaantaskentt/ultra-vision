@@ -14,6 +14,7 @@ export type BundledDemoAsset = {
 }
 
 export type BundledDemoTrack = {
+  authoredDropSeconds?: number
   beatsPerBar: 4
   bpm: number
   file: File
@@ -81,6 +82,8 @@ async function loadBundledDemoAsset(
   }
 
   return {
+    // Both generated loops return to full drums after seven bars (demoAudio.ts).
+    authoredDropSeconds: asset.firstBarSeconds + 7 * asset.beatsPerBar * 60 / asset.bpm,
     beatsPerBar: asset.beatsPerBar,
     bpm: asset.bpm,
     file: new File([blob], asset.fileName, {

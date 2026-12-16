@@ -17,6 +17,25 @@ export function signalPeakPercent(samples: Float32Array) {
   return clamp(1 + Math.log10(peak) / 3) * 100
 }
 
+// One analyser window (~43 ms at 48 kHz). Two low-pass stages isolate
+// kicks from vocal peaks. The high-pass residual follows hats and claps.
+export function danceBands(samples: Float32Array, rate: number) {
+  const low = 1 - Math.exp(-2 * Math.PI * 145 / rate)
+  const high = 1 - Math.exp(-2 * Math.PI * 2600 / rate)
+  let first = 0, sub = 0, body = 0, bass = 0, air = 0, total = 0
+  for (let i = 0; i < samples.length; i++) {
+    const x = samples[i]
+    first += low * (x - first)
+    sub += low * (first - sub)
+    body += high * (x - body)
+    bass += sub * sub
+    air += (x - body) ** 2
+    total += x * x
+  }
+  const n = samples.length || 1
+  return { level: Math.sqrt(total / n), bass: Math.sqrt(bass / n), air: Math.sqrt(air / n) }
+}
+
 /** Preserve the audible value when replacing an in-flight gain curve. */
 export function holdAudioParam(param: AudioParam, time: number) {
   if (typeof param.cancelAndHoldAtTime === 'function') {

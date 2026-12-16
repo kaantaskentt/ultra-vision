@@ -23,7 +23,10 @@ function setup(surface = 'browser') {
   const createMasterCapture = vi.fn().mockResolvedValue(master)
   const deck = { name: 'Demo', currentTime: 2, duration: 10, overview: [.4], volume: 78, filter: 50, bpm: 125, audioLevel: 30 }
   const current = () => ({
-    createMasterCapture, decks: { a: deck, b: deck }, effects: { a: { selected: 'reverb', amount: 45 }, b: {} },
+    createMasterCapture, decks: { a: { ...deck, structure: {
+      duration: 10, bands: [{ low: .7, mid: .3, high: .5 }],
+      sections: [{ start: 0, kind: 'Build' }, { start: 6, kind: 'Drop' }],
+    }, beatGridConfidence: 1 }, b: deck }, effects: { a: { selected: 'reverb', amount: 45, rate: 50 }, b: { selected: null, amount: 35, rate: 50 } },
     activeDeck: 'a', crossfader: 0,
   } as unknown as Mixer)
   const root = document.createElement('div')
@@ -50,6 +53,10 @@ it('releases a rejected screen and handles cancellation before opening audio', a
   const { current, root, getDisplayMedia, createMasterCapture, video } = setup('monitor')
   await expect(captureMix('tab', root, current, false)).rejects.toThrow('Select the Casa')
   expect(video.stop).toHaveBeenCalledOnce()
+  const unknown = setup('')
+  await expect(captureMix('tab', unknown.root, unknown.current, false)).rejects.toThrow('Select the Casa')
+  expect(unknown.video.stop).toHaveBeenCalledOnce()
+  vi.stubGlobal('navigator', { mediaDevices: { getDisplayMedia } })
   getDisplayMedia.mockRejectedValueOnce(new DOMException('Cancelled', 'NotAllowedError'))
   await expect(captureMix('tab', root, current, false)).rejects.toThrow('cancelled')
   expect(createMasterCapture).not.toHaveBeenCalled()
@@ -65,43 +72,55 @@ it('stops sharing if the master fails or the tab has already closed', async () =
   expect(createMasterCapture).toHaveBeenCalledOnce()
 })
 
-it.each([false, true])('renders the studio, respecting camera opt-in %s and releasing the frame loop', async include => {
-  const { current, root, stream, video, master, getDisplayMedia } = setup()
-  const webcam = document.createElement('video')
-  Object.defineProperties(webcam, { videoWidth: { value: 640 }, videoHeight: { value: 480 },
-    srcObject: { value: {} }, readyState: { value: 3 } })
-  const hardware = document.createElement('canvas')
-  const control = document.createElement('div')
-  vi.spyOn(root, 'querySelector').mockImplementation(selector => {
-    if (selector === '.cs-mirror video') return webcam
-    if (selector === '.cs-hardware') return hardware
-    return control
-  })
-  const ctx = {
-    beginPath: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), clearRect: vi.fn(), roundRect: vi.fn(),
-    fillText: vi.fn(), setTransform: vi.fn(), translate: vi.fn(), scale: vi.fn(), rotate: vi.fn(),
-    save: vi.fn(), restore: vi.fn(), drawImage: vi.fn(), createLinearGradient: () => ({ addColorStop: vi.fn() }),
-  }
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function(this: HTMLCanvasElement) {
-    Object.defineProperty(this, 'captureStream', { value: () => stream })
-    return ctx as unknown as CanvasRenderingContext2D
-  })
-  const request = vi.fn().mockReturnValue(42)
-  const cancel = vi.fn()
-  vi.stubGlobal('requestAnimationFrame', request)
-  vi.stubGlobal('cancelAnimationFrame', cancel)
-  const capture = await captureMix('studio', root, current, include)
-  expect(getDisplayMedia).not.toHaveBeenCalled()
-  expect(ctx.drawImage.mock.calls.some(([src]) => src === webcam)).toBe(include)
-  expect(ctx.fillText.mock.calls.some(([label]) => label === 'REVERB 45%')).toBe(true)
-  window.dispatchEvent(new Event('resize'))
-  hardware.dataset.ready = 'true'
-  hardware.dispatchEvent(new Event('casa-frame'))
-  request.mock.calls[0][0](performance.now() + 100)
-  expect(ctx.drawImage).toHaveBeenCalledWith(hardware, 0, 0)
-  capture.release()
-  expect(cancel).toHaveBeenCalledWith(42)
-  expect(hardware.dataset.capture).toBeUndefined()
-  expect(master.release).toHaveBeenCalledOnce()
-  expect(video.stop).toHaveBeenCalledOnce()
-})
+it.each([[false, false], [false, true], [true, false], [true, true]])(
+  'respects camera opt-in %s and terrace selection %s while recording',
+  async (include, terrace) => {
+    const { current, root, stream, video, master, getDisplayMedia } = setup()
+    root.dataset.terrace = String(terrace)
+    const view = new Image()
+    Object.defineProperty(view, 'naturalWidth', { value: 1672 })
+    const crowd = document.createElement('canvas')
+    const webcam = document.createElement('video')
+    Object.defineProperties(webcam, { videoWidth: { value: 640 }, videoHeight: { value: 480 },
+      srcObject: { value: {} }, readyState: { value: 3 } })
+    const hardware = document.createElement('canvas')
+    const control = document.createElement('div')
+    vi.spyOn(root, 'querySelector').mockImplementation(selector => {
+      if (selector === '.terrace img') return view
+      if (selector === '.terrace canvas') return crowd
+      if (selector === '.cs-mirror video') return webcam
+      if (selector === '.cs-hardware') return hardware
+      return control
+    })
+    const ctx = {
+      beginPath: vi.fn(), fill: vi.fn(), fillRect: vi.fn(), clearRect: vi.fn(), roundRect: vi.fn(),
+      fillText: vi.fn(), setTransform: vi.fn(), translate: vi.fn(), scale: vi.fn(), rotate: vi.fn(),
+      save: vi.fn(), restore: vi.fn(), drawImage: vi.fn(), createLinearGradient: () => ({ addColorStop: vi.fn() }),
+    }
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function(this: HTMLCanvasElement) {
+      Object.defineProperty(this, 'captureStream', { value: () => stream })
+      return ctx as unknown as CanvasRenderingContext2D
+    })
+    const request = vi.fn().mockReturnValue(42)
+    const cancel = vi.fn()
+    vi.stubGlobal('requestAnimationFrame', request)
+    vi.stubGlobal('cancelAnimationFrame', cancel)
+    const capture = await captureMix('studio', root, current, include)
+    expect(getDisplayMedia).not.toHaveBeenCalled()
+    expect(ctx.drawImage.mock.calls.some(([src]) => src === webcam)).toBe(include)
+    expect(ctx.drawImage.mock.calls.some(([src]) => src === view)).toBe(terrace)
+    expect(ctx.drawImage.mock.calls.some(([src]) => src === crowd)).toBe(terrace)
+    expect(ctx.fillText.mock.calls.map(([label]) => label)).toEqual(expect.arrayContaining(['REVERB', 'FX', '45%', 'Off']))
+    expect(ctx.fillText.mock.calls.some(([label]) => label.includes('Drop in 3 bars'))).toBe(true)
+    window.dispatchEvent(new Event('resize'))
+    hardware.dataset.ready = 'true'
+    hardware.dispatchEvent(new Event('casa-frame'))
+    request.mock.calls[0][0](performance.now() + 100)
+    expect(ctx.drawImage).toHaveBeenCalledWith(hardware, 0, 0)
+    capture.release()
+    expect(cancel).toHaveBeenCalledWith(42)
+    expect(hardware.dataset.capture).toBeUndefined()
+    expect(master.release).toHaveBeenCalledOnce()
+    expect(video.stop).toHaveBeenCalledOnce()
+  },
+)

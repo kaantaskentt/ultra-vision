@@ -175,6 +175,8 @@ describe('DJ mixer bundled demo lifecycle', () => {
       for (let index = 0; index < 8; index += 1) await Promise.resolve()
     })
     expect(current.demoLoading).toBe(true)
+    expect(current.decks.a.analysisStatus).toBe('Waiting for waveform analysis…')
+    expect(current.decks.b.analysisStatus).toBe('Waiting for waveform analysis…')
 
     let result = false
     await act(async () => {
@@ -186,6 +188,31 @@ describe('DJ mixer bundled demo lifecycle', () => {
     expect(result).toBe(true)
     expect(current.demoLoading).toBe(false)
     expect(current.gestureStatus).toBe('Demo set loaded · press Start performance')
+  })
+
+  it.each([true, false])('allows a slow first decode and bounds a stalled one (ready %s)', async ready => {
+    vi.useFakeTimers()
+    try {
+      const audio = createAudioElement(0)
+      current.setAudioElement('a', audio)
+      current.setAudioElement('b', createAudioElement())
+      bundledDemo.loadBundledDemoTracks.mockResolvedValueOnce(demoTracks())
+      let pending!: Promise<boolean>
+      await act(async () => {
+        pending = current.loadDemoMix()
+        for (let index = 0; index < 8; index += 1) await Promise.resolve()
+        await vi.advanceTimersByTimeAsync(10_000)
+      })
+      expect(current.demoLoading).toBe(true)
+      await act(async () => {
+        if (ready) audio.dispatchEvent(new Event('canplay'))
+        else await vi.advanceTimersByTimeAsync(9_000)
+        expect(await pending).toBe(ready)
+      })
+      expect(current.demoLoading).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps media preparation failure recoverable', async () => {

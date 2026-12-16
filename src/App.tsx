@@ -83,7 +83,7 @@ function App() {
       <>
         <audio ref={setDeckAAudioElement} preload="metadata" />
         <audio ref={setDeckBAudioElement} preload="metadata" />
-        <Suspense fallback={<output>Opening Casa…</output>}>
+        <Suspense fallback={<output className="uv-opening">Casa</output>}>
           <CasaStudio replay={replay} mixer={mixer} vision={vision} />
         </Suspense>
       </>

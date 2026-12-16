@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fxLabel, fxPosition, snapRate } from './fxDial'
 import { createDeckEffects, effectMix, effectTiming } from './djEffects'
 
 function graph() {
@@ -39,6 +40,59 @@ describe('deck effects', () => {
     expect(effectMix(35)).toEqual({ dry: .825, wet: .175 })
     expect(effectMix(900)).toEqual({ dry: .5, wet: .5 })
     expect(effectMix(NaN)).toEqual({ dry: 1, wet: 0 })
+  })
+
+  it('keeps displayed beat divisions and audio timing in step, including slow tempos', () => {
+    const fx = { selected: 'echo', amount: 35, rate: 50 } as const
+    expect(fxPosition({ ...fx, selected: null })).toBe(0)
+    expect(fxPosition({ ...fx, selected: 'reverb' })).toBe(35)
+    expect(fxLabel({ ...fx, selected: 'reverb' })).toBe('35%')
+    expect(fxLabel({ ...fx, selected: null })).toBe('Off')
+    expect(snapRate('delay', NaN)).toBe(50)
+    expect(effectTiming(40, -10).echo).toBe(3)
+    expect(effectTiming(120, 150).delay).toBe(.0625)
+    for (const selected of ['echo', 'delay'] as const) {
+      for (const rate of [0, 25, 50, 75, 100]) {
+        const dial = { ...fx, selected, rate }
+        expect(fxPosition(dial)).toBe(rate)
+        const [n, d = 1] = fxLabel(dial).split('/').map(Number)
+        expect(effectTiming(120, rate)[selected]).toBe(.5 * n / d)
+      }
+    }
+  })
+
+  it('crossfades delay taps only at detents and preserves the running branch on failure', () => {
+    vi.useFakeTimers()
+    const { rack, context, nodes } = graph()
+    rack.set('delay', 35, 120, 50)
+    rack.set('delay', 62, 120, 60)
+    expect(context.createDelay).toHaveBeenCalledOnce()
+    context.createDelay.mockImplementationOnce(() => { throw Error('No delay') })
+    expect(() => rack.set('delay', 62, 120, 75)).toThrow('No delay')
+    const first = nodes.find(n => n.kind === 'delay')!
+    expect(first.disconnect).not.toHaveBeenCalled()
+    rack.set('delay', 62, 120, 75)
+    const next = nodes.filter(n => n.kind === 'delay').at(-1)!
+    expect(next.delayTime.value).toBe(.125)
+    rack.set('delay', 62, 150, 75)
+    expect(next.delayTime.setTargetAtTime).toHaveBeenLastCalledWith(.1, 1, .018)
+    vi.advanceTimersByTime(200)
+    expect(first.disconnect).toHaveBeenCalledOnce()
+    expect(next.disconnect).not.toHaveBeenCalled()
+    rack.dispose()
+  })
+
+  it.each(['phaser', 'flanger'] as const)('ramps %s speed in place independently of the wet level', selected => {
+    const { rack, nodes } = graph()
+    rack.set(selected, 35, 120)
+    const oscillator = nodes.find(n => n.kind === 'oscillator')!
+    rack.set(selected, 35, 120, 100)
+    const speed = oscillator.frequency.value * 16
+    expect(oscillator.frequency.setTargetAtTime).toHaveBeenLastCalledWith(speed, 1, .018)
+    expect(fxLabel({ selected, amount: 35, rate: 100 })).toBe(speed.toFixed(2) + ' Hz')
+    expect(nodes.filter(n => n.kind === 'oscillator')).toHaveLength(1)
+    expect(nodes[2].gain.setTargetAtTime).toHaveBeenLastCalledWith(.825, 1, .018)
+    rack.dispose()
   })
 
   it('ramps between real effects, disposes retired oscillators and keeps feedback below unity', () => {

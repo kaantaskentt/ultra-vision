@@ -2,6 +2,15 @@
 
 Use the bundled tracks. Turn your speakers down before pressing Play. A mouse or touchscreen works throughout. Camera controls are optional. If you try them, your camera stays on this device. You can open **?** for help at any time.
 
+## Explore Casa
+
+- Choose **Vision Lab**. Check that the camera stays off until requested. With it on, open your hand and bend just one finger. Try **Face** and **Motion**. Return through **Rooms** and check the camera indicator turns off.
+- Choose **Enter studio**. The camera should move straight to the rising decks in just over a second. Try **Skip entrance** during the rise. On phones the mixer opens into two rows. Try the replay arrow. Reduced motion and **Back to decks** during playback should open the studio immediately.
+- Start a track and choose **Terrace**. Pause, resume and blend to another tempo. The crowd should settle in silence and follow the new beat. On a mapped track, play from four bars before a drop. Watch for the staggered jumps and arm raises when the bass returns. Try again with the deck faded out, then with a four-beat loop. Neither should trigger the big reaction. Return with **Studio**. Check that playback continues.
+- Switch to **Rooms** with music playing. Try **Back to decks** and check that the same song is still playing.
+
+- On desktop, start the camera. Drag the dotted handle to the side, enlarge the preview and switch to Terrace. Check that the stream stays live and the handle stays reachable. Press Home on the handle or click its return arrow to dock. On a phone the preview should return to the fixed layout.
+
 ## Make a mix
 
 1. Enter the studio and start the music. Try making Deck A a little quieter. Can you hear and see what changed?

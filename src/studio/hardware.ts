@@ -4,7 +4,10 @@ import {
   Scene, SRGBColorSpace, Vector2, WebGLRenderer, type Material,
 } from 'three'
 import { effectiveDeckBpm } from '../lib/performanceWaveform'
-import { dialAngle } from './controls'
+import { fxPosition } from '../lib/fxDial'
+import { drawBands, phraseStatus, sectionColor } from './trackDisplay'
+import type { DeckState } from '../hooks/useDjMixer'
+import { clock, dialAngle } from './controls'
 import type { Mixer } from './Console'
 
 const tau = Math.PI * 2
@@ -52,7 +55,7 @@ function face(accent: string) {
   colors.forEach((color, i) => grain.addColorStop(i / (colors.length - 1), color))
   ctx.fillStyle = grain
   ctx.fillRect(-384, -384, 768, 768)
-  for (let r = 190; r < 384; r += 3) circle(r, r % 2 ? '#ffffff11' : '#00000060')
+  for (let r = 248; r < 384; r += 3) circle(r, r % 2 ? '#ffffff11' : '#00000060')
   circle(378, '#080808', 6)
   circle(366, '#ffffff3d', 2)
   ctx.fillStyle = '#b8b7af'
@@ -60,27 +63,52 @@ function face(accent: string) {
     ctx.fillRect(-1.6, -355, 3.2, i % 5 ? 8 : 16)
     ctx.rotate(tau / 120)
   }
-  circle(187, '#080809', 9)
-  circle(180, '#515153', 3)
-  circle(169, accent, 6)
+  circle(245, '#080809', 9)
+  circle(237, '#515153', 3)
+  circle(228, accent, 6)
   ctx.textAlign = 'center'
   let last = ''
+  let lastSection = ''
+  let source: DeckState['structure'] | undefined
   return {
     surface,
-    update(bpm: number | null) {
+    update(deck: DeckState) {
+      const bpm = effectiveDeckBpm(deck)
       const text = bpm ? String(Math.round(bpm)) : '–'
-      if (last === text) return
-      last = text
+      const remaining = deck.duration ? Math.ceil(Math.max(0, deck.duration - deck.currentTime) / (1 + deck.tempo / 100)) : 0
+      const key = text + ':' + remaining
+      const status = phraseStatus(deck)
+      const name = status?.current.kind ?? ''
+      if (last === key && source === deck.structure && lastSection === name) return
+      lastSection = name
+      last = key
+      source = deck.structure
       ctx.fillStyle = '#0c1117'
       ctx.beginPath()
-      ctx.arc(0, 0, 165, 0, tau)
+      ctx.arc(0, 0, 224, 0, tau)
       ctx.fill()
       ctx.fillStyle = '#fffaf1'
       ctx.font = 'bold 104px monospace'
-      ctx.fillText(text, 0, 11)
+      ctx.fillText(text, 0, source ? -43 : 11)
       ctx.fillStyle = accent
       ctx.font = 'bold 42px sans-serif'
-      ctx.fillText('B P M', 0, 80)
+      ctx.fillText('B P M', 0, source ? -134 : 80)
+      if (source) {
+        const w = 394
+        drawBands(ctx, source, -w / 2, -17, w, 76, false)
+        const progress = Math.min(1, deck.currentTime / source.duration) * w
+        ctx.fillStyle = '#05091099'
+        ctx.fillRect(-w / 2, -17, progress, 76)
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(progress - w / 2 - 3, -26, 6, 91)
+        ctx.font = 'bold 62px monospace'
+        ctx.fillText('−' + clock(remaining), 0, 126)
+        if (status) {
+          ctx.fillStyle = sectionColor[status.current.kind]
+          ctx.font = 'bold 47px sans-serif'
+          ctx.fillText(status.current.kind.toUpperCase(), 0, 179, 238)
+        }
+      }
       map.needsUpdate = true
     },
   }
@@ -122,8 +150,9 @@ function hardware(scene: Scene, unit: HTMLElement) {
     const marker = new Mesh(new BoxGeometry(9, 13, 1), light)
     marker.position.set(0, 103, 36.5)
     rotor.add(marker)
-    const knobs = (['filter', 'volume'] as const).map((key, index) => {
-      const base = mount('.cs-channel.cs-' + id + ' .cs-knob:nth-child(' + (index + 1) + ') .cs-dial', 86)
+    const knobs = (['filter', 'volume', 'fx'] as const).map((key, index) => {
+      const base = mount(key === 'fx' ? '.cs-deck.cs-' + id + ' .cs-fx .cs-dial'
+        : '.cs-channel.cs-' + id + ' .cs-knob:nth-child(' + (index + 1) + ') .cs-dial', 86)
       const dial = new Group()
       dial.name = id + '-' + key
       base.add(
@@ -135,7 +164,7 @@ function hardware(scene: Scene, unit: HTMLElement) {
         turn([[26,31],[25,33],[23,34],[0,34]], black),
         turn([[26.5,28],[26.5,30],[26,31]], alloy),
       )
-      const pointer = new Mesh(new BoxGeometry(4, 20, 1), white)
+      const pointer = new Mesh(new BoxGeometry(key === 'fx' ? 6 : 4, 20, 1), white)
       pointer.position.set(0, 15, 34.4)
       dial.add(pointer)
       return { key, dial }
@@ -185,6 +214,7 @@ function hardware(scene: Scene, unit: HTMLElement) {
 
 export function buildHardware(canvas: HTMLCanvasElement, context: WebGL2RenderingContext) {
   const table = canvas.parentElement!.querySelector<HTMLElement>('.cs-table')!
+  const rig = canvas.closest('.cs-rig')
   const unit = table.querySelector<HTMLElement>('.cs-unit')!
   const renderer = new WebGLRenderer({ canvas, context, alpha: true, antialias: true })
   const scene = new Scene()
@@ -207,7 +237,8 @@ export function buildHardware(canvas: HTMLCanvasElement, context: WebGL2Renderin
     const width = canvas.clientWidth
     const height = canvas.clientHeight
     if (!width || !height) return
-    const scale = canvas.getBoundingClientRect().width / width
+    // Size for the final desk even when the renderer loads midway through the rise.
+    const scale = rig ? new DOMMatrix(getComputedStyle(rig).transform).a : canvas.getBoundingClientRect().width / width
     renderer.setPixelRatio(Math.min(1.8, Math.max(0.85, window.devicePixelRatio * scale * 1.35)))
     renderer.setSize(width, height, false)
     camera.aspect = width / height
@@ -234,14 +265,14 @@ export function buildHardware(canvas: HTMLCanvasElement, context: WebGL2Renderin
     let animate = moving
     for (const { id, rotor, knobs, display } of decks) {
       const deck = mixer.decks[id]
-      display.update(effectiveDeckBpm(deck))
+      display.update(deck)
       if (!motion.matches) {
         // One revolution per four source beats, even after a sync or a jog.
         rotor.rotation.z = -mixer.getPlaybackTime(id) * (deck.bpm || 120) * tau / 240
         if (deck.playing) animate = true
       }
       for (const { key, dial } of knobs) {
-        const angle = -dialAngle(deck[key]) * Math.PI / 180
+        const angle = -dialAngle(key === 'fx' ? fxPosition(mixer.effects[id]) : deck[key]) * Math.PI / 180
         const delta = angle - dial.rotation.z
         if (motion.matches || Math.abs(delta) < 0.004) dial.rotation.z = angle
         else {
@@ -269,8 +300,20 @@ export function buildHardware(canvas: HTMLCanvasElement, context: WebGL2Renderin
     cancelAnimationFrame(frame)
     draw(performance.now())
   }
-  const observer = new ResizeObserver(resize)
+  const observer = new ResizeObserver(() => {
+    resize()
+    // ResizeObserver runs after animation callbacks. Repaint before the
+    // compositor can show the old knobs over the newly positioned controls.
+    if (canvas.dataset.ready === 'true') {
+      cancelAnimationFrame(frame)
+      draw(performance.now())
+    }
+  })
   observer.observe(unit)
+  // In portrait both layouts share the same chassis size. The mixer moves
+  // when the FX row appears, so also remeasure the mounted 3D controls.
+  const strip = unit.querySelector('.cs-channel-strip')
+  if (strip) observer.observe(strip)
   window.addEventListener('resize', resize)
   document.addEventListener('visibilitychange', requestDraw)
   canvas.addEventListener('webglcontextrestored', resize)
@@ -287,8 +330,10 @@ export function buildHardware(canvas: HTMLCanvasElement, context: WebGL2Renderin
       const changed = !mixer || mixer.crossfader !== next.crossfader || decks.some(({ id }) => {
         const before = mixer.decks[id]
         const after = next.decks[id]
-        return before.volume !== after.volume || before.filter !== after.filter ||
-          effectiveDeckBpm(before) !== effectiveDeckBpm(after) ||
+        return fxPosition(mixer.effects[id]) !== fxPosition(next.effects[id]) ||
+          before.volume !== after.volume || before.filter !== after.filter ||
+          effectiveDeckBpm(before) !== effectiveDeckBpm(after) || before.structure !== after.structure ||
+          (after.structure && (before.duration !== after.duration || before.currentTime !== after.currentTime)) ||
           (!motion.matches && (before.playing !== after.playing || before.currentTime !== after.currentTime))
       })
       mixer = next

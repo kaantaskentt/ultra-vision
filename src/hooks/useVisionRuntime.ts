@@ -2,6 +2,7 @@ import type {
   DrawingUtils,
   FaceLandmarker,
   HandLandmarker,
+  HandLandmarkerResult,
 } from '@mediapipe/tasks-vision'
 import {
   analyzePixels,
@@ -32,6 +33,8 @@ import { waitForCameraPlayback } from '../lib/cameraPlayback'
 export type CameraStatus = 'idle' | 'loading' | 'running' | 'error'
 
 type VisionRuntimeOptions = {
+  labMode?: 'Hands' | 'Face' | 'Motion'
+  onLabHand?: (points: HandLandmarkerResult['landmarks'][number], hand: HandSummary, aspect: number) => void
   enableFace: boolean
   targetColor: TargetColor
   onGestureFrame: (frame: GestureFrame) => void
@@ -255,11 +258,14 @@ async function createFaceLandmarker(tasks: VisionTasksModule, vision: VisionFile
 }
 
 export function useVisionRuntime({
+  labMode, onLabHand,
   enableFace,
   targetColor,
   onGestureFrame,
   onHandsFrame,
 }: VisionRuntimeOptions) {
+  const lab = useRef({ labMode, onLabHand })
+  useEffect(() => { lab.current = { labMode, onLabHand } }, [labMode, onLabHand])
   const [status, setStatus] = useState<CameraStatus>('idle')
   const [message, setMessage] = useState('Camera is off. Processing begins only when you start it.')
   const [analysis, setAnalysis] = useState<VisionAnalysis>(() => createEmptyAnalysis(targetColor))
@@ -637,22 +643,28 @@ export function useVisionRuntime({
         overlayLifecycleRef.current,
         () => new tasks.DrawingUtils(context),
       )
-      handResult.landmarks.forEach((landmarks) => {
+      const mode = lab.current.labMode
+      if (!mode || mode === 'Hands') handResult.landmarks.forEach((landmarks) => {
         drawing.drawConnectors(landmarks, tasks.HandLandmarker.HAND_CONNECTIONS, {
-          color: '#7c4dff',
+          color: mode ? '#fff1c6bc' : '#7c4dff',
           lineWidth: 4,
         })
         drawing.drawLandmarks(landmarks, {
-          color: '#78d9f2',
-          fillColor: '#091321',
+          color: mode ? '#ffffff' : '#78d9f2',
+          fillColor: mode ? '#ffe1af' : '#091321',
           lineWidth: 2,
           radius: 3.5,
         })
       }, [])
 
-      faceResult?.faceLandmarks.forEach((landmarks) => {
+      if (mode !== 'Motion') faceResult?.faceLandmarks.forEach((landmarks) => {
+        if (mode === 'Hands') {
+          drawing.drawLandmarks([10, 33, 263, 1, 61, 291, 152, 234, 454].map(i => landmarks[i]).filter(Boolean),
+            { color: '#aeffdc', fillColor: '#aeffdc', radius: 3, lineWidth: 1 })
+          return
+        }
         drawing.drawConnectors(landmarks, tasks.FaceLandmarker.FACE_LANDMARKS_TESSELATION, {
-          color: 'rgba(120, 217, 242, 0.32)',
+          color: mode ? '#b2ffdb8c' : 'rgba(120, 217, 242, 0.32)',
           lineWidth: 1,
         })
       })
@@ -674,6 +686,16 @@ export function useVisionRuntime({
             previousGrayRef.current,
             targetColorRef.current,
           )
+          if (mode === 'Motion' && previousGrayRef.current) {
+            const dx = sourceWidth / sampler.width
+            const dy = sourceHeight / sampler.height
+            context.fillStyle = '#ffd38b99'
+            for (let i = 0; i < pixelResult.gray.length; i++) {
+              if (Math.abs(pixelResult.gray[i] - previousGrayRef.current[i]) > 22) {
+                context.fillRect(i % sampler.width * dx, Math.floor(i / sampler.width) * dy, dx, dy)
+              }
+            }
+          }
           previousGrayRef.current = pixelResult.gray
         }
       }
@@ -686,6 +708,7 @@ export function useVisionRuntime({
         primaryHandRef.current?.hand ?? null,
       )
       if (primaryHand) {
+        if (mode) lab.current.onLabHand?.(handResult.landmarks[handSummaries.indexOf(primaryHand)], primaryHand, sourceWidth / sourceHeight)
         primaryHandRef.current = { hand: primaryHand, lastSeenAt: now }
       } else if (
         primaryHandRef.current &&

@@ -1,0 +1,282 @@
+/* Opt-in dual CDJ view. The projection and audio graph are shared with Casa. */
+/* Animate only the selected scale. Rotation must use the new bounds immediately. */
+@property --cam-scale {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+.cs-nav .duo-switch { padding-inline: 14px }
+.casa[data-duo=true] {
+  --rig-y: min(65dvh, 100dvh - max(8px, env(safe-area-inset-bottom)) - 48px - 221px * var(--fit));
+}
+.casa[data-duo=true] .cs-rig { top: var(--rig-y) }
+.casa[data-duo=true] .cs-guide { bottom: max(8px, env(safe-area-inset-bottom)) }
+.casa[data-duo=true] .cs-room { width: calc(1430px * var(--fit)); transform: translate(-51.65%,-28%) scale(2.72,2.33);
+  top: calc(var(--rig-y) - 329px * var(--fit)) }
+.casa[data-duo=true] .cs-unit {
+  width: 1220px; margin-left: -610px;
+  grid-template-columns: 361px 308px 361px 145px;
+}
+.casa[data-duo=true] .cs-mirror {
+  width: calc(181px * var(--fit)); height: calc(205px * var(--fit));
+  top: calc(var(--rig-y) - 273px * var(--fit)); border-width: 4px;
+  background: linear-gradient(140deg,#292423,#0f0f11);
+}
+.casa[data-duo=true] .cs-camera b { font-size: clamp(10px,7.8cqw,15px); white-space: nowrap; padding: .7em .8em }
+.casa[data-duo=true] .cs-camera strong { font-size: clamp(10px,1.7dvh,16px) }
+.casa[data-duo=true] .cs-camera > svg { width: 28%; height: 28% }
+.casa[data-duo=true] .cs-mirror[data-live=true] {
+  --cam-limit: 232px;
+  top: calc(var(--rig-y) - 295px * var(--fit));
+  width: calc(var(--cam-limit) * var(--fit) * var(--cam-scale) * 16 / 9);
+  height: calc(var(--cam-limit) * var(--fit) * var(--cam-scale));
+  transition: --cam-scale .22s ease-out;
+}
+.casa[data-duo=true][data-terrace=true] .cs-mirror[data-live=true] {
+  top: max(12px, env(safe-area-inset-top));
+  transform: translateX(-50%);
+}
+.casa[data-duo=true] .cs-mirror:has(.duo-resize[data-dragging=true]) { transition: none }
+.cs-mirror .duo-resize {
+  position: absolute; z-index: 3; top: 0; left: 0; width: 38px; height: 38px;
+  touch-action: none; cursor: nwse-resize; color: var(--ivory); -webkit-touch-callout: none;
+}
+.duo-resize svg {
+  width: 28px; height: 28px; padding: 6px; border-radius: 8px;
+  background: #17130de0; box-shadow: inset 0 0 0 1px #ffe2b96b;
+}
+.cs-mirror .duo-resize:focus-visible { outline-offset: -3px }
+.duo-resize:is(:hover,:focus-visible,[data-dragging=true]) svg { background: var(--ivory); color: #221810 }
+.casa[data-duo=true][data-terrace=true]:has(.duo-resize) .cs-stop { padding-inline: 8px }
+.casa[data-duo=true][data-terrace=true]:has(.duo-resize) .cs-stop span { display: none }
+@media (max-width: 1160px) {
+  .casa[data-duo=true][data-terrace=true] .cs-mirror[data-live=true] {
+    top: calc(max(16px,env(safe-area-inset-top)) + 50px);
+  }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .casa[data-duo=true] { --rig-y: min(65dvh, 100dvh - 34px - 221px * var(--fit)) }
+  .casa[data-duo=true] .cs-guide { bottom: 2px }
+  .casa[data-duo=true][data-terrace=true] .cs-mirror[data-live=true] { top: 44px }
+}
+@media (min-width: 780px) and (max-width: 1160px) and (orientation: landscape) {
+  .casa[data-duo=true][data-terrace=true] .cs-mirror[data-live=true] { top: max(8px, env(safe-area-inset-top)) }
+  .casa[data-duo=true][data-terrace=true]:has(.duo-resize) .scene-switch { margin-right: 0 }
+  .casa[data-duo=true][data-terrace=true]:has(.duo-resize) .duo-switch { margin-right: auto; padding-inline: 8px }
+  .casa[data-duo=true][data-terrace=true]:has(.duo-resize) .cs-nav :is(span, .duo-switch svg) { display: none }
+  .casa[data-duo=true][data-terrace=true]:has(.duo-resize) .cs-nav > button:not(.duo-switch) { padding-inline: 6px }
+  .casa[data-duo=true][data-terrace=true]:has(.duo-resize) .cs-nav { gap: 5px }
+}
+@container (max-width: 125px) {
+  .casa[data-duo=true] .cs-mirror .cs-reverb b { display: none }
+  .casa[data-duo=true] .cs-mirror .cs-reverb svg { display: block }
+}
+@container (max-width: 155px) {
+  .cs-mirror .duo-resize { width: 28px; height: 28px }
+  .duo-resize svg { width: 22px; height: 22px; padding: 4px }
+  .casa[data-duo=true] .cs-mirror .cs-reverb { min-height: 20px; padding: 2px 5px; font-size: 9px }
+}
+.casa[data-duo=true] .cs-mirror .cs-reverb { top: 3% }
+.casa[data-duo=true] .cs-coach { flex-flow: column nowrap; justify-content: flex-end; gap: 1px; padding-bottom: 3px }
+.casa[data-duo=true] .cs-coach :is(span,small) { white-space: normal; text-align: center; font-size: clamp(9px,1.5dvh,14px); padding: 2px 4px }
+.duo-displays {
+  bottom: 99%; width: 1124px; height: 257px; transform: translateX(-50%) rotateX(-41deg);
+  display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 218px;
+  border: none; padding: 0; background: none; box-shadow: none;
+}
+.casa:is([data-terrace=true],:has(.duo-resize)) .duo-displays { width: 1280px; gap: 496px; height: 229px }
+.casa:is([data-terrace=true],:has(.duo-resize)) .duo-screen header i { display: none }
+.duo-screen {
+  display: grid; grid-template-rows: 44px 24px minmax(0,1fr) 29px 37px;
+  height: 100%; min-height: 0; padding: 1px 9px 7px; border-radius: 16px;
+  background: linear-gradient(115deg,#ffffff0b,transparent 42%),linear-gradient(#101112,#040509 47%,#090a0d);
+  border: 9px solid #201f20; color: #faf9f7; text-transform: none;
+  font-size: 16px; letter-spacing: 0; font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 0 0 2px #000,inset 0 0 10px #000,0 0 0 2px #131313,0 -2px 0 2.5px #e1d6c4,
+    3px 6px 1px #161310,0 8px 3px #000a,10px 12px 18px #23120880;
+}
+.duo-screen header { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #46433f }
+.duo-screen header b { color: var(--accent); border: 2px solid; font-size: 21px; text-transform: uppercase; padding: 1px 5px; border-radius: 3px }
+.duo-screen header i {
+  flex: none; width: 31px; height: 31px; border-radius: 3px; box-shadow: inset 0 0 0 1px #fff3;
+  background: radial-gradient(ellipse at 30% 90%,#0eb0c7,transparent 48%),
+    linear-gradient(28deg,#0f244a 32%,#ff9046 33%,#f7557c 48%,#b21a70 49%,#4530ba 78%,#19395c);
+}
+.duo-screen.cs-b header i { filter: hue-rotate(32deg); transform: rotate(90deg) }
+.duo-screen header div { min-width: 0; flex: 1 }
+.duo-screen header strong { flex: none; font-size: 26px; font-weight: 500; letter-spacing: -.02em }
+.duo-screen header small { font-size: 13px; font-weight: 500; color: #d0d4da }
+.duo-phase { display: flex; gap: 14px; align-items: center; padding-inline: 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .045em }
+.duo-phase div { position: relative; flex: 1; height: 9px; border-block: 2px solid; border-color: #ef9736 #000 #177efe }
+.duo-phase div i { position: absolute; top: -4px; height: 14px; width: 2px; background: #fff9 }
+.duo-phase b { color: var(--accent) }
+.duo-phase b[data-drop=true] { color: #ff8098 }
+.duo-roll { width: 100%; height: 100%; display: block; cursor: ew-resize; touch-action: none; pointer-events: auto }
+.duo-time { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #484848; color: #c4cad1; font-size: 15px }
+.duo-time time { padding: 0; font-size: 23px; font-weight: 500 }
+.duo-overview { position: relative; margin-inline: 2px }
+.duo-overview > i { position: absolute; top: 0; height: 100%; width: 2px; background: white; box-shadow: 0 0 4px #000 }
+.duo-overview b { position: absolute; top: -5px; background: #55ecff; color: #070708; border-radius: 2px; padding: 0 3px; font-size: 14px }
+.duo-overview b[data-slot="1"] { background: #ffcb49 }
+.duo-overview b[data-slot="2"] { background: #60ff89 }
+.duo-overview b[data-slot="3"] { background: #dc8bff }
+.duo-overview input { top: -7px; height: calc(100% + 10px) }
+.duo-overview:focus-within,.duo-dial:focus-within { outline: 3px solid var(--accent); outline-offset: 3px }
+[data-duo=true] .cs-pads button { display: flex; flex-direction: column; gap: 0; font-size: 18px; touch-action: none; -webkit-touch-callout: none }
+[data-duo=true] .cs-pads button[data-saved=true] { background: var(--accent); border-color: white; color: #121617 }
+[data-duo=true] .cs-pads button small { font-size: 12px }
+[data-duo=true] .cs-channel-strip { padding-top: 22px }
+[data-duo=true] .cs-channel { gap: 15px; align-items: center }
+[data-duo=true] .cs-channel .cs-knob { gap: 5px }
+[data-duo=true] .cs-channel .cs-knob > span { top: -12px }
+[data-duo=true] .cs-channel .cs-dial { width: 68px; height: 68px }
+[data-duo=true] .cs-meters { top: 59px; height: 245px }
+input.duo-level {
+  margin: 0; appearance: none; width: 64px; height: 96px; writing-mode: vertical-lr; direction: rtl;
+  pointer-events: auto; touch-action: none; cursor: ns-resize;
+  background: linear-gradient(90deg,transparent 43%,#060607 44% 56%,transparent 57%),
+    repeating-linear-gradient(#bbb6ad 0 1px,transparent 1px 10%) center / 90% 100% no-repeat;
+  --cap: linear-gradient(#605c55,#111 43%,#ebe6da 44% 54%,#171615 55%,#413e3b);
+}
+input.duo-level::-webkit-slider-thumb { appearance: none; width: 55px; height: 27px; border-radius: 3px; background: var(--cap); box-shadow: inset 0 2px 1px #fffa,0 6px 1px #080707,0 9px 7px #000 }
+input.duo-level::-moz-range-thumb { width: 55px; height: 27px; border-radius: 3px; background: var(--cap); box-shadow: 0 6px 1px #080707,0 9px 7px #000 }
+.duo-strip {
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  margin: -9px -7px -8px 0; padding: 12px 6px 19px; border-radius: 4px 18px 18px 4px;
+  background: linear-gradient(130deg,#3a3937,#1a191a 29%,#0b0b0c); border: 2px solid #141415;
+  box-shadow: inset 0 0 2px 1px #e9dbc53d; letter-spacing: .08em;
+}
+.duo-strip strong { font-size: 19px }
+.duo-strip span { color: var(--accent) }
+.duo-select { width: 100%; display: flex; align-items: center; justify-content: space-between; font-size: 13px; letter-spacing: 0 }
+.duo-strip .duo-select button { height: 39px; width: 31px; border-radius: 5px; background: linear-gradient(#423f3a,#221f1e); box-shadow: inset 0 1px 1px #eadbc6,0 4px 1px #000 }
+.duo-dial {
+  width: 93px; height: 93px; display: grid; place-items: center;
+  border-radius: 50%; position: relative; cursor: ns-resize; touch-action: none; pointer-events: auto;
+  background: repeating-conic-gradient(#c3bbb0 0 2deg,transparent 2deg 15deg);
+}
+.duo-dial input { position: absolute; opacity: 0; width: 100%; pointer-events: none }
+.duo-dial i {
+  width: 81%; height: 81%; position: relative; border: 2px solid #100f0d; border-radius: 50%;
+  background: repeating-radial-gradient(#0002 0 1px,transparent 1px 2px),
+    conic-gradient(#262425,#716b65 17%,#252526 27%,#141416 42%,#69645f 61%,#39383a 70%,#151516 85%,#262425);
+  box-shadow: inset 0 0 1px 2px #ccc6b954;
+}
+.duo-dial::before { content:''; position:absolute; inset:5px; border-radius:50%; background:#151516; box-shadow:0 7px 1px #060606,4px 9px 7px #000 }
+.duo-dial i::after { content:''; position:absolute; top:0; left:46%; width:8%; height:42%; background:#fff7e4; box-shadow:0 1px 2px #000 }
+.duo-strip small { font-size: 14px; margin-top: 8px }
+.duo-strip .duo-power {
+  border-radius: 50%; width: 70px; height: 70px; color: #b2c6d3;
+  background: radial-gradient(#393b3c,#192024 67%,#000); border: 3px solid #100e0c;
+  box-shadow: 0 0 0 2px #978e83,0 0 0 6px #100e0d,0 6px 6px 6px #000a;
+}
+.duo-strip .duo-power[aria-pressed=true] {
+  color: #003a5e; background: radial-gradient(#73fcff,#00dcff 46%,#006dff 70%);
+  box-shadow: 0 0 0 2px #aacef2,0 0 0 6px #141214,0 0 28px #2ecfff9e;
+}
+@media (max-height: 570px), (max-width: 960px) {
+  .cs-nav .duo-switch { font-size: 12px; padding-inline: 9px }
+  .casa[data-duo=true] .cs-camera b { padding-inline: .45em }
+  .casa[data-duo=true] .cs-camera b svg,.duo-switch svg { display: none }
+}
+@media (max-width: 760px) and (orientation: portrait), (max-aspect-ratio: 4/5) {
+  .casa[data-duo=true] {
+    --rig-y: min(63.5dvh, 100dvh - max(8px, env(safe-area-inset-bottom)) - 51px - 490px * var(--compact));
+    --cam-top: calc(max(16px, env(safe-area-inset-top)) + 49px);
+  }
+  .casa[data-duo=true] .cs-room { top: 17%; width: max(219vw,115dvh); transform: translate(-51.65%,-28%) }
+  .casa[data-duo=true] .cs-mirror {
+    top: calc(var(--rig-y) - 786px * var(--compact)); width: calc(348px * var(--compact)); height: calc(196px * var(--compact));
+  }
+  .casa[data-duo=true] .cs-unit { width: 710px; margin-left: -355px; grid-template-columns: 1fr 1fr; grid-template-rows: 479px 106px 319px }
+  .casa[data-duo=true] .cs-deck { grid-template-rows: 64px 249px 80px 86px }
+  .casa[data-duo=true][data-terrace] .cs-mirror[data-live=true] {
+    --cam-max: min(46vw, var(--rig-y) - 654px * var(--compact) - var(--cam-top));
+    width: calc(var(--cam-max) * var(--cam-scale) * 16 / 9);
+    height: calc(var(--cam-max) * var(--cam-scale));
+    transform: translateX(-50%);
+    top: var(--cam-top);
+  }
+  .casa[data-duo=true] .duo-displays { width: 714px; height: 202px; gap: 10px; bottom: 100%; transform: translateX(-50%) rotateX(-12deg) }
+  .casa[data-duo=true] .cs-mirror .cs-reverb { top: 0; padding: 2px 7px; min-height: 20px }
+  .duo-screen { grid-template-rows: 40px 24px minmax(0,1fr) 26px 32px; padding-inline: 6px; font-size: 19px; border-width: 6px }
+  .duo-screen header { gap: 7px }
+  .duo-screen header i,.duo-screen header small,.duo-strip small { display: none }
+  .duo-phase { font-size: 17px }
+  [data-duo=true] .cs-pads { display: flex; gap: 9px }
+  [data-duo=true] .cs-pads button { width: 73px; height: 60px; font-size: 24px }
+  [data-duo=true] .cs-pads button small { font-size: 17px }
+  .duo-strip { grid-area: 2 / 1 / 3 / 3; flex-direction: row; margin: 0; padding: 0 14px; border-radius: 10px; font-size: 19px }
+  .duo-strip strong,.duo-depth { display: flex; flex-direction: column; align-items: center }
+  .duo-select { width: 211px; font-size: 20px }
+  .duo-strip .duo-select button { width: 52px; height: 62px }
+  .duo-strip .duo-power { width: 73px; height: 73px }
+  .casa[data-duo=true] .cs-channel-strip { grid-area: 3 / 1 / 4 / 3; padding-top: 15px }
+  [data-duo=true] .cs-channel { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 12px 26px }
+  [data-duo=true] .cs-channel .cs-knob > span { top: -5px }
+  [data-duo=true] .cs-channel .cs-dial { width: 78px; height: 78px }
+  [data-duo=true] .cs-meters { top: 12px; height: 185px }
+  [data-duo=true] .cs-fader { bottom: 0; gap: 2px }
+  [data-duo=true] .cs-fader input { height: 67px }
+  input.duo-level { grid-column: span 2; width: 100%; height: 46px; writing-mode: horizontal-tb; direction: ltr; cursor: ew-resize;
+    background: linear-gradient(transparent 43%,#060607 44% 56%,transparent 57%), repeating-linear-gradient(90deg,#bbb6ad 0 1px,transparent 1px 10%) center / 100% 80% no-repeat;
+    --cap: linear-gradient(90deg,#605c55,#111 43%,#ebe6da 44% 54%,#171615 55%,#413e3b) }
+  input.duo-level::-webkit-slider-thumb { height: 52px; width: 30px }
+  input.duo-level::-moz-range-thumb { height: 52px; width: 30px }
+}
+
+@media (max-width: 370px) and (orientation: portrait) {
+  .casa[data-duo=true] { --cam-top: calc(max(7px, env(safe-area-inset-top)) + 43px) }
+  .cs-nav .duo-switch { padding-inline: 6px }
+  .cs-nav:has(.duo-switch) .scene-switch span { display: none }
+  .casa[data-duo=true] .cs-mirror { border-width: 2px }
+  .casa[data-duo=true] .cs-camera strong { display: none }
+}
+@media (max-height: 570px) and (orientation: landscape) {
+  .casa[data-duo=true] .cs-camera strong { display: none }
+  .casa[data-duo=true] .cs-camera b { font-size: min(12cqw,12px) }
+}
+
+/* One continuous shot. Both planes and the WebGL camera share the same tilt. */
+.cs-leg {
+  top: 92%; width: 8%; height: 715px; left: 10%;
+  background: linear-gradient(#341200ef,transparent 45%),linear-gradient(90deg,#52200470,#86552a70 65%,#3e1c06c4 66%),var(--wood);
+  box-shadow: 30px 25px 28px -16px #3a1c036b;
+}
+.cs-leg + .cs-leg { left: 82% }
+.casa[data-phase=mixing] .cs-leg { visibility: hidden }
+/* Explicitly cancel in-flight CSS transitions on Skip, including WebGL tilt. */
+.casa:not([data-phase=moving]) :is(.cs-rig,.cs-plane) { transition-property: none }
+.casa[data-phase=door] .cs-room { width: max(100vw,177.78dvh); top: 28%; transform: translate(-50%,-28%) scale(1) }
+.casa[data-phase=door] .cs-rig { top: 47%; transform: scale(calc(var(--fit) * .32)) }
+.casa[data-phase=door] .cs-plane { transform: var(--projection, perspective(4600px)) rotateX(72deg) }
+@media (max-width:760px) and (orientation:portrait), (max-aspect-ratio:4/5) {
+  .casa[data-phase=door] .cs-rig { top: 43%; transform: scale(calc(var(--compact) * .39)) }
+  .casa[data-phase=door] .cs-plane { transform: var(--projection, perspective(4600px)) rotateX(67deg) }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .casa[data-phase=moving] :is(.cs-room,.cs-plane,.cs-rig) {
+    transition-property: transform,top,width;
+    transition-duration: 1.18s;
+    transition-timing-function: cubic-bezier(.42,0,.21,1);
+  }
+}
+
+.cs-mirror :is(.cs-grip,.cs-dock) { display:none }
+@media (min-width:761px) and (any-pointer:fine) {
+  .casa .cs-grip, .casa [data-floating] .cs-dock {
+    display:flex; position:absolute; top:3px; left:50%; transform:translateX(-50%); z-index:3;
+    color:var(--ivory); background:#17130de0; border-radius:9px; height:26px; width:42px;
+    box-shadow:inset 0 0 0 1px #ffe2b96b; cursor:grab; touch-action:none;
+  }
+  .casa .cs-grip:active { cursor:grabbing }
+  .casa [data-floating] .cs-dock { left:calc(50% - 38px); width:26px; cursor:pointer }
+  .cs-mirror :is(.cs-grip,.cs-dock) svg { width:17px; height:17px }
+  .cs-mirror :is(.cs-grip,.cs-dock):focus-visible { outline-offset:-2px }
+  .casa[data-duo][data-terrace] .cs-mirror[data-live=true][data-floating] {
+    left:0; top:0; z-index:2;
+    transform: translate(clamp(8px, var(--move-x) - 50%, 100vw - 100% - 8px),
+                         clamp(62px, var(--move-y) - 50%, 100dvh - 100% - 8px));
+  }
+  .cs-nav,.cs-guide { z-index:3 }
+}

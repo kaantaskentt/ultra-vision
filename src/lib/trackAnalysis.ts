@@ -1,3 +1,4 @@
+import { analyzeStructure, type Structure } from './trackStructure'
 import { buildBeatGrid, normalizeBpm, type BeatGridMarker } from './beatGrid'
 export { buildBeatGrid } from './beatGrid'
 export type { BeatGrid, BeatGridMarker } from './beatGrid'
@@ -18,12 +19,14 @@ export type TrackTempoEstimate = Readonly<{
 export type TrackAnalysisOptions = Readonly<{
   overviewBuckets?: number
   knownBpm?: number
+  firstBarSeconds?: number
   beatsPerBar?: number
 }>
 
 export type TrackAnalysis = TrackTempoEstimate &
   Readonly<{
     durationSeconds: number
+    structure: Structure | null
     overview: number[]
     beats: BeatGridMarker[]
     bars: number[]
@@ -262,6 +265,8 @@ export function analyzeTrackPcm(
 
   return {
     durationSeconds,
+    structure: analyzeStructure(samples, sampleRate, tempo.bpm,
+      options.firstBarSeconds ?? tempo.beatOffsetSeconds, options.firstBarSeconds !== undefined),
     overview: buildTrackOverview(samples, options.overviewBuckets ?? Math.max(DEFAULT_TRACK_OVERVIEW_BUCKETS, Math.ceil(durationSeconds * 20))),
     ...tempo,
     ...grid,

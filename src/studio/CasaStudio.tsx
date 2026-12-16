@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, Camera, CameraOff, CircleHelp, Circle, Square, Library, RotateCcw, ScanFace, X } from 'lucide-react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Hand, Columns2, ArrowLeft, ArrowRight, ArrowUpRight, Sun, Sunset, Camera, CameraOff, CircleHelp, Circle, Square, Library, RotateCcw, ScanFace, X } from 'lucide-react'
 import type { useVisionRuntime } from '../hooks/useVisionRuntime'
 import Console, { type Mixer } from './Console'
+import { CameraSize } from './CameraSize'
 import { HardwareLayer } from './HardwareLayer'
 import room from './casa.webp'
 import { PointEffects } from './PointEffects'
@@ -11,8 +12,13 @@ import { captureMix, type RecordingMode } from './recording'
 import { Takes } from './Takes'
 import { useTakes, type Replay } from './useTakes'
 import { StudioGuide } from './StudioGuide'
-import { clock, filterLabel, mixReadiness, soloPosition } from './controls'
+import { cameraScale, defaultCameraSize, clock, filterLabel, mixReadiness, soloPosition } from './controls'
 import './studio.css'
+import './rooms.css'
+import './duo.css'
+import { CameraMove } from './CameraMove'
+const VisionLab = lazy(() => import('./VisionLab'))
+const Terrace = lazy(() => import('./Terrace'))
 
 type Vision = ReturnType<typeof useVisionRuntime>
 
@@ -26,9 +32,14 @@ function RecordTime() {
   return <time>{clock(seconds)}</time>
 }
 
-function Mirror({ vision, mixer, mixing, ready }: { vision: Vision; mixer: Mixer; mixing: boolean; ready: boolean }) {
+function Mirror({ vision, mixer, mixing, ready, duo }: { duo: boolean; vision: Vision; mixer: Mixer; mixing: boolean; ready: boolean }) {
+  const [cameraSize, setCameraSize] = useState(defaultCameraSize)
+  const monitor = useRef<HTMLDivElement>(null)
   const [aspect, setAspect] = useState(16 / 9)
   const live = vision.status === 'running'
+  useLayoutEffect(() => {
+    if (!live && monitor.current) delete monitor.current.dataset.floating
+  }, [live])
   const deck = mixer.decks[mixer.activeDeck]
   const loading = vision.status === 'loading'
   const count = vision.analysis.hands.filter(hand => hand.count >= 3).length
@@ -39,7 +50,8 @@ function Mirror({ vision, mixer, mixing, ready }: { vision: Vision; mixer: Mixer
   const level = (swapped ? 'R' : 'L') + ' ↕ ' + (room ? 'Rev ' + fx.amount : deck.volume) + '%'
   const tone = (swapped ? 'L' : 'R') + ' ↻ ' + (mixer.filterLocked ? 'Relax fingers' : filterLabel(deck.filter))
   return (
-    <div className="cs-mirror" data-live={live} inert={!mixing}>
+    <div ref={monitor} className="cs-mirror" style={duo ? { '--cam-scale': cameraScale(cameraSize) } as React.CSSProperties : undefined}
+      data-live={live} data-status={vision.status} inert={!mixing}>
       <video ref={vision.setVideoElement} onResize={event => {
         const { videoWidth, videoHeight } = event.currentTarget
         if (videoWidth && videoHeight) setAspect(videoWidth / videoHeight)
@@ -49,17 +61,21 @@ function Mirror({ vision, mixer, mixing, ready }: { vision: Vision; mixer: Mixer
         <button className="cs-camera" disabled={vision.status === 'loading'}
           aria-label={vision.status === 'error' ? 'Retry camera' : 'Start camera'}
           onClick={() => void vision.start()}>
-          <ScanFace aria-hidden="true" />
+          {duo ? <Hand aria-hidden="true" /> : <ScanFace aria-hidden="true" />}
           <strong>{loading ? (vision.message.includes('permission') ? 'Allow camera access' : 'Loading hand tracking…')
             : vision.status === 'error' ? 'Camera unavailable' : 'Hand controls'}</strong>
           {vision.status !== 'loading' && <b><Camera aria-hidden="true" />{vision.status === 'error' ? 'Retry camera' : 'Start camera'}</b>}
         </button>
       )}
+      {live && <CameraMove />}
+      {duo && live && <CameraSize size={cameraSize} change={setCameraSize} />}
       {live && ready && deck.loaded && <PointEffects key={mixer.activeDeck} aspect={aspect} mixer={mixer} />}
       {live && ready && mixer.volumeHeld && <div className="cs-level" aria-hidden="true"><div style={{ height: (room ? fx.amount : deck.volume) + '%' }} /></div>}
       {live && <div className="cs-coach" data-active={holding || (!ready && count > 0)}>
         {!ready && count > 0 && <div className="cs-pickup" aria-hidden="true" />}
-        <span><i />Deck {mixer.activeDeck.toUpperCase()} · {holding ? 'Engaged' : ready ? mixer.filterLocked ? 'Relax filter hand' : deck.loaded ? room ? (swapped ? 'Right' : 'Left') + ' palm ↕ Reverb' : 'Point one finger' : 'Load a track' : count ? 'Hold steady…' : 'Raise one or both palms'}</span>
+        {room && ready && deck.loaded
+          ? <span className="cs-palm-guide"><i />{mixer.levelLocked ? 'Relax palm to resume' : (swapped ? 'Right' : 'Left') + ' palm · ↑ More ↓ Less'}</span>
+          : <span><i />Deck {mixer.activeDeck.toUpperCase()} · {holding ? 'Engaged' : ready ? mixer.filterLocked ? 'Relax filter hand' : deck.loaded ? 'Point one finger' : 'Load a track' : count ? 'Hold steady…' : 'Raise one or both palms'}</span>}
         {(!ready || holding) && <small data-held={holding}>
           {holding ? [mixer.volumeHeld && level, (mixer.filterHeld || mixer.filterLocked) && tone].filter(Boolean).join(' · ') :
             (swapped ? 'R' : 'L') + ' ↕ Volume · ' + (swapped ? 'L' : 'R') + ' ↻ Filter'}
@@ -69,31 +85,9 @@ function Mirror({ vision, mixer, mixing, ready }: { vision: Vision; mixer: Mixer
   )
 }
 
-function ReverbControl({ mixer, ready }: { mixer: Mixer; ready: boolean }) {
-  const deck = mixer.activeDeck
-  const fx = mixer.effects[deck]
-  const name = 'Deck ' + deck.toUpperCase()
-  if (fx.selected !== 'reverb') return null
-  const palm = mixer.performanceHandsSwapped ? 'Right' : 'Left'
-  return <section className={'cs-room-fx cs-' + deck} aria-label={name + ' Reverb'}>
-    <div><strong>{deck.toUpperCase()} · Reverb</strong><b>{fx.amount}%</b>
-      <button aria-label={'Turn off Reverb on ' + name} disabled={fx.pending}
-        onClick={() => mixer.resetEffect(deck)}>Off</button>
-    </div>
-    <input type="range" aria-label={name + ' Reverb amount'} aria-valuetext={fx.amount + '%'}
-      min={0} max={100} value={fx.amount}
-      onChange={event => {
-        mixer.claimManualControl('volume', deck)
-        mixer.setEffectAmount(deck, event.target.valueAsNumber)
-      }} />
-    {ready ? <>
-      <span className="cs-palm-guide">{mixer.levelLocked ? 'Relax palm to resume' : palm + ' palm · ↑ More ↓ Less'}</span>
-      <span className="cs-pinch-guide">Move pinch ↑ More ↓ Less</span>
-    </> : <span>Slide right for more</span>}
-  </section>
-}
-
 export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vision: Vision; replay: Replay }) {
+  const preview = new URLSearchParams(window.location.search).get('layout') === 'duo'
+  const [duo, setDuo] = useState(preview)
   const library = useTakes(replay)
   const recording = replay.status === 'recording'
   const [recordMenu, setRecordMenu] = useState(false)
@@ -122,6 +116,15 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
     if (follow) selectPerformanceDeck(direction === 'a-to-b' ? 'b' : 'a')
   }, [blend, direction, follow, gestureEngaged, selectPerformanceDeck])
   const [phase, setPhase] = useState<'door' | 'moving' | 'mixing'>('door')
+  const [lab, setLab] = useState(() => new URLSearchParams(location.search).has('lab'))
+  const [direct, setDirect] = useState(() => new URLSearchParams(location.search).has('enter'))
+  const [terrace, setTerrace] = useState(false)
+  const [leavingTerrace, setLeavingTerrace] = useState(false)
+  useEffect(() => {
+    if (!leavingTerrace) return
+    const timer = window.setTimeout(() => setLeavingTerrace(false), 740)
+    return () => window.clearTimeout(timer)
+  }, [leavingTerrace])
   const [demoFailed, setDemoFailed] = useState(false)
   const [pausedPair, setPausedPair] = useState<'a' | 'b' | null>(null)
   const [dismissed, setDismissed] = useState<string | null>(null)
@@ -136,7 +139,7 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
   useLayoutEffect(() => {
     const resize = () => {
       const { innerWidth: w, innerHeight: h } = window
-      const scale = Math.min(w / 1340, h / 810)
+      const scale = Math.min(w / (duo ? 1380 : 1340), h / 810)
       booth.current?.style.setProperty('--fit', String(scale))
       booth.current?.style.setProperty('--compact', String(Math.min(w / 810, h / 1690)))
       booth.current?.style.setProperty('--wide', String(Math.max(1780, w / scale * 1.24)))
@@ -144,16 +147,18 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
     resize()
     window.addEventListener('resize', resize)
     return () => window.removeEventListener('resize', resize)
-  }, [])
+  }, [duo])
 
   useEffect(() => {
     if (phase === 'moving') {
-      const delay = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 2300
-      const timer = window.setTimeout(() => setPhase('mixing'), delay)
-      return () => window.clearTimeout(timer)
+      // Keep the desk accessible if the rise is cancelled or CSS is disabled.
+      const fallback = window.setTimeout(() => setPhase('mixing'), 1450)
+      return () => window.clearTimeout(fallback)
     }
-    if (mixing) booth.current?.querySelector<HTMLButtonElement>('.cs-camera')?.focus({ preventScroll: true })
-  }, [phase, mixing])
+    if (phase === 'mixing') {
+      booth.current?.querySelector<HTMLButtonElement>('.cs-camera')?.focus({ preventScroll: true })
+    }
+  }, [phase])
 
   const openPalm = hands.some(hand => hand.count >= 3)
   useEffect(() => {
@@ -244,29 +249,89 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
       if (mixer.decks[id].playing) void mixer.togglePlayback(id)
     }
   }
+  function goHome() {
+    setDirect(false)
+    vision.stop()
+    setReady(false)
+    setTerrace(false)
+    setLeavingTerrace(false)
+    setLab(false)
+    requestAnimationFrame(() => booth.current?.querySelector<HTMLButtonElement>('.cs-welcome button')?.focus({preventScroll:true}))
+    setPhase('door')
+  }
+  function enter() {
+    const immediate = playing || matchMedia('(prefers-reduced-motion: reduce)').matches
+    setPhase(immediate ? 'mixing' : 'moving')
+    if (!a.loaded && !b.loaded && !mixer.demoLoading) void loadDemo()
+  }
+  const entry = useRef(enter)
+  useLayoutEffect(() => { entry.current = enter })
+  useEffect(() => {
+    if (!new URLSearchParams(location.search).has('enter')) return
+    const roomPhoto = booth.current?.querySelector('img')
+    if (!roomPhoto) return
+    let cancelled = false
+    let frame = 0
+    const start = () => {
+      if (cancelled || frame) return
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          if (booth.current?.dataset.phase === 'door') entry.current()
+        })
+      })
+    }
+    const timeout = window.setTimeout(start, 1200)
+    void roomPhoto.decode().then(start, start)
+    return () => {
+      cancelled = true
+      clearTimeout(timeout)
+      cancelAnimationFrame(frame)
+    }
+  }, [])
+  const transport = playing && <button className="house-pause" onClick={pauseAll}>Pause all</button>
   return (
-    <main className="casa" ref={booth} data-phase={phase} id="main-content">
-      <title>Casa · Ultra Vision</title>
+    <main className="casa" data-duo={duo} ref={booth} data-phase={phase} data-terrace={terrace} id="main-content">
+      <title>{lab ? 'Vision Lab · Casa' : 'Casa · Ultra Vision'}</title>
+      {lab ? <Suspense fallback={<button className="house-back" onClick={goHome}><ArrowLeft /> Rooms</button>}>
+        <VisionLab exit={goHome} transport={transport} />
+      </Suspense> : <>
+      {mixing && (terrace || leavingTerrace) && <Suspense fallback={null}><Terrace mixer={mixer} /></Suspense>}
       <div className="cs-room" style={{ translate: drift + 'px 0' }}>
         <img src={room} alt="" fetchPriority="high" />
         <i style={{ opacity: (mixer.decks.a.audioLevel + mixer.decks.b.audioLevel) / 210 }} />
       </div>
-      <Mirror ready={ready && !blocked} vision={vision} mixer={mixer} mixing={mixing} />
-      {mixing && <ReverbControl mixer={mixer} ready={live && ready} />}
-      <div className="cs-rig" inert={!mixing}>
-        <div className="cs-table">
-          <div className="cs-leg" /><div className="cs-leg" />
-          <Console mixer={mixer} play={playDeck} onLoad={() => {
-            setDemoFailed(false)
-            setPausedPair(null)
-            setDismissed(null)
-          }} />
+      <Mirror duo={duo} ready={ready && !blocked} vision={vision} mixer={mixer} mixing={mixing} />
+      <div className="cs-rig" inert={!mixing} onTransitionEnd={event => {
+        if (event.target === event.currentTarget && event.propertyName === 'transform' && phase === 'moving') setPhase('mixing')
+      }}>
+        <div className="cs-plane cs-surface" aria-hidden="true"><div className="cs-leg" /><div className="cs-leg" /></div>
+        <div className="cs-deck-lift">
+          <div className="cs-plane cs-table">
+            <Console duo={duo} mixer={mixer} play={playDeck} onLoad={() => {
+              setDemoFailed(false)
+              setPausedPair(null)
+              setDismissed(null)
+            }} />
+          </div>
+          <HardwareLayer mixer={mixer} phase={phase} />
         </div>
-        <HardwareLayer mixer={mixer} phase={phase} />
       </div>
-      <nav aria-label="Studio" className="cs-nav">
-        <a href="/classic" aria-label="Classic DJ Room" aria-disabled={recording || replay.busy} onClick={e => { if (recording || replay.busy) e.preventDefault() }}><ArrowLeft /><span>Classic</span></a>
-        {mixing && <>
+      {mixing && <nav aria-label="Studio" className="cs-nav">
+        <button className="house-back" aria-label="Rooms" disabled={recording || replay.busy} onClick={goHome}>
+          <ArrowLeft /><span>Rooms</span>
+        </button>
+        <button className="scene-switch" aria-label={terrace ? 'Studio' : 'Terrace'} disabled={recording || replay.busy}
+          title={terrace ? 'Return to the studio' : 'Open the terrace'} onClick={() => {
+            setLeavingTerrace(terrace && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+            setTerrace(!terrace)
+          }}>
+          {terrace ? <Sun /> : <Sunset />}<span>{terrace ? 'Studio' : 'Terrace'}</span>
+        </button>
+        {preview && <button className="duo-switch" disabled={recording || replay.busy}
+          aria-label={duo ? 'Switch to Original' : 'Switch to Duo'} onClick={() => setDuo(!duo)}>
+          <Columns2 />{duo ? 'Original' : 'Duo'}
+        </button>}
+        {terrace && vision.status === 'idle' && <button aria-label="Start camera" onClick={()=>void vision.start()}><Camera /></button>}
           <button className="cs-record" aria-label={recording ? 'Stop recording' : 'Record mix'} data-recording={recording}
             title={library.takes.length === 3 ? 'Open takes to free a slot' : 'Record a video or audio mix · up to 3 minutes'}
             disabled={replay.busy || (!recording && !a.loaded && !b.loaded)}
@@ -287,24 +352,21 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
             </button>
           )}
           <button disabled={recording || replay.busy} aria-label="Replay entrance" title="Replay entrance" onClick={() => {
-            vision.stop()
             pauseAll()
-            setPhase('door')
+            goHome()
           }}><RotateCcw /></button>
           <button aria-label="Studio help" title="Studio help" onClick={() => setHelpOpen(true)}><CircleHelp /></button>
-        </>}
-      </nav>
-      {phase === 'door' && (
+      </nav>}
+      {phase === 'moving' && <button className="house-pause" onClick={() => setPhase('mixing')}>Skip entrance</button>}
+      {!mixing && !direct && <div className="court" inert={phase !== 'door'}>
+        {transport}
         <div className="cs-welcome">
           <h1>Casa</h1>
-          <p>Mix by touch or with your hands on camera</p>
-          <button onClick={() => {
-            setPhase('moving')
-            if (!mixer.decks.a.loaded && !mixer.decks.b.loaded && !mixer.demoLoading) void loadDemo()
-          }}>Enter studio <ArrowRight /></button>
+          <button onClick={enter}>{playing ? 'Back to decks' : 'Enter studio'} <ArrowRight /></button>
+          <button className="lab-link" onClick={() => setLab(true)} onPointerEnter={() => void import('./VisionLab')}>
+            Vision Lab <ArrowUpRight /></button>
         </div>
-      )}
-      {phase === 'moving' && <button className="cs-skip" onClick={() => setPhase('mixing')}>Skip entrance</button>}
+      </div>}
       {mixing && (
         <div className="cs-guide">
           {demoFailed ? <button onClick={() => void loadDemo()}>Demo unavailable · Retry</button>
@@ -325,6 +387,10 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
                 playing && ((mixer.crossfader === -100 && b.playing) || (mixer.crossfader === 100 && a.playing))
                   ? 'Move the fader to hear ' + (mixer.crossfader === -100 ? 'B' : 'A') :
                 live && mixer.effects[mixer.activeDeck].selected === 'reverb' ? 'Relax to hold · Point and pinch to exit' :
+                duo && mixer.effects[mixer.activeDeck].selected ? 'Drag Depth to mix FX · On/off to bypass' :
+                duo && !live ? 'Tap A–D to set or jump · Hold to clear' :
+                !duo && mixer.effects[selected].selected === 'reverb' ? 'Drag FX ↑ for more reverb · Tap Reverb to exit' :
+                !duo && mixer.effects[selected].selected ? 'Drag FX ↑ for faster repeats or sweeps · Tap the lit pad to exit' :
                 mixer.bpmSyncActive ? mixer.bpmSyncMessage :
                 live ? (swapped ? 'Right' : 'Left') + (mixer.effects[mixer.activeDeck].selected === 'reverb' ? ' ↑↓ reverb · ' : ' ↑↓ volume · ') + (swapped ? 'Left' : 'Right') + ' ↻ filter' :
                 playing ? 'Drag a dial or slide a platter' : 'Start with ' + selected.toUpperCase() + ' · Camera optional'}</span>
@@ -354,7 +420,8 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
         }} />}
       {tools && <MixTools initialDeck={tools} mixer={mixer} close={() => setTools(null)} follow={follow} onFollow={setFollow} />}
       <Takes library={library} solo={mixer.setPreviewSolo} />
-      {helpOpen && <StudioGuide swapped={swapped} close={() => setHelpOpen(false)} />}
+      {helpOpen && <StudioGuide duo={duo} swapped={swapped} close={() => setHelpOpen(false)} />}
+      </>}
     </main>
   )
 }

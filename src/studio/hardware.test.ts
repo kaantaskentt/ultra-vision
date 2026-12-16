@@ -47,8 +47,8 @@ function setup() {
     callback?.(now)
   }
   document.body.innerHTML = `<div class="cs-table"><div class="cs-unit">
-    <div class="cs-a"><button class="cs-jog"></button></div>
-    <div class="cs-b"><button class="cs-jog"></button></div>
+    <div class="cs-deck cs-a"><button class="cs-jog"></button><div class="cs-fx"><div class="cs-dial"></div></div></div>
+    <div class="cs-deck cs-b"><button class="cs-jog"></button><div class="cs-fx"><div class="cs-dial"></div></div></div>
     ${['a','b'].map(id => `<div class="cs-channel cs-${id}">
       <div class="cs-knob"><div class="cs-dial"></div></div>
       <div class="cs-knob"><div class="cs-dial"></div></div>
@@ -61,7 +61,8 @@ function setup() {
   const context = { isContextLost: vi.fn(() => false) }
   const hardware = buildHardware(canvas, context as unknown as WebGL2RenderingContext)
   const idle = { playing: false, tempo: 0, bpm: null, filter: 50, volume: 82 }
-  const mixer = { getPlaybackTime: (id: string) => id === 'a' ? 0.5 : 0, crossfader: 0, decks: { a: { ...idle, playing: true, bpm: 120 }, b: idle } } as Mixer
+  const fx = { selected: null, rate: 50, amount: 35, error: null, pending: false }
+  const mixer = { effects: { a: fx, b: fx }, getPlaybackTime: (id: string) => id === 'a' ? 0.5 : 0, crossfader: 0, decks: { a: { ...idle, playing: true, bpm: 120 }, b: idle } } as Mixer
   return { hardware, mixer, tick, context, motion, canvas, ctx }
 }
 
@@ -89,6 +90,45 @@ it('projects a matched camera and moves only the playing rotor, selected dial an
   tick(200)
   expect(render).toHaveBeenCalledTimes(3)
   expect(dispose).toHaveBeenCalledOnce()
+})
+
+it('redraws just the requested FX rotation even when both platters are stationary', () => {
+  const { hardware, mixer, tick, motion } = setup()
+  motion.matches = true
+  hardware.update(mixer, false)
+  tick(10)
+  const scene = render.mock.calls[0][0] as Scene
+  const angle = (id: string) => scene.getObjectByName(id + '-fx')!.rotation.z
+  const a = { ...mixer.effects.a, selected: 'reverb' as const, amount: 75 }
+  hardware.update({ ...mixer, effects: { ...mixer.effects, a } }, false)
+  tick(40)
+  expect(angle('a')).toBeCloseTo(-Math.PI * .375)
+  expect(angle('b')).toBeCloseTo(Math.PI * .75)
+  const b = { ...mixer.effects.b, selected: 'echo' as const, rate: 100 }
+  hardware.update({ ...mixer, effects: { a, b } }, false)
+  tick(75)
+  expect(angle('b')).toBeCloseTo(-Math.PI * .75)
+  expect(angle('a')).toBeCloseTo(-Math.PI * .375)
+  hardware.dispose()
+})
+
+it('shows a late track map on a stationary platter and follows seeks in reduced motion', () => {
+  const { hardware, mixer, tick, motion, ctx } = setup()
+  motion.matches = true
+  hardware.update(mixer, false)
+  tick(10)
+  const structure = {
+    duration: 120, bands: [{ low: .7, mid: .2, high: .1 }],
+    sections: [{ start: 0, kind: 'Build' as const }, { start: 32, kind: 'Drop' as const }],
+  }
+  const a = { ...mixer.decks.a, duration: 120, currentTime: 25, structure }
+  hardware.update({ ...mixer, decks: { ...mixer.decks, a } }, false)
+  tick(50)
+  expect(ctx.fillText.mock.calls.map(([label]) => label)).toEqual(expect.arrayContaining(['BUILD', '−1:35']))
+  hardware.update({ ...mixer, decks: { ...mixer.decks, a: { ...a, currentTime: 32 } } }, false)
+  tick(100)
+  expect(ctx.fillText.mock.calls.map(([label]) => label)).toEqual(expect.arrayContaining(['DROP', '−1:28']))
+  hardware.dispose()
 })
 
 it('pauses on context loss and redraws on recovery', () => {

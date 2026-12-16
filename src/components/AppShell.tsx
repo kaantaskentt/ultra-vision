@@ -33,7 +33,7 @@ export function AppHeader({
   return (
     <header className="app-header">
       <a className="brand" href="#main-content" aria-label="Ultra Vision home">
-        <img className="brand-mark" src="/ultra-vision-icon.png" alt="" />
+        <img className="brand-mark" src="/casa/sun.svg" alt="" />
         <span>
           <strong>Ultra Vision</strong>
           <small>Local vision instruments</small>

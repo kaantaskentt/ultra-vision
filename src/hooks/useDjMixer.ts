@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   channelGainFromPercent,
   createDeckFilter,
+  danceBands,
   equalPowerCrossfade,
   holdAudioParam,
   scheduleEqualPowerFade,
@@ -10,6 +11,7 @@ import {
 export { bipolarFilterFrequencies, bipolarFilterResonance, channelGainFromPercent } from '../lib/djAudio'
 import { alignedBeatTime, settleBeatStart } from '../lib/beatAlignment'
 import type { BeatLoopRange, createDeckLoop } from '../lib/deckLoop'
+import { snapRate } from '../lib/fxDial'
 import type { DjEffect, createDeckEffects } from '../lib/djEffects'
 import type { AirMixMode, AirMixSourceKind } from '../lib/airMixTransition'
 import {
@@ -72,6 +74,7 @@ export const DJ_NEUTRAL_VALUES = {
 export const DJ_WAVEFORM_SAMPLES = 44
 
 export type DeckState = {
+  authoredDropSeconds?: number
   authoredBarOffsetSeconds: number | null
   authoredBeatsPerBar: number | null
   name: string
@@ -92,6 +95,7 @@ export type DeckState = {
   audioLevel: number
   waveform: number[]
   overview: number[]
+  structure: TrackAnalysis['structure']
   beats: BeatGridMarker[]
   bars: number[]
   beatGridConfidence: number
@@ -119,6 +123,7 @@ type BpmSyncSnapshot = {
 }
 
 type LoadFileOptions = {
+  authoredDropSeconds?: number
   authoredBarOffsetSeconds?: number
   authoredBeatsPerBar?: number
   knownBpm?: number
@@ -198,7 +203,9 @@ const ACCEPTED_AUDIO_TYPES = new Set([
   'audio/ogg',
 ])
 const AUDIO_EXTENSION = /\.(mp3|wav|flac|ogg)$/i
-const DEMO_MEDIA_READY_TIMEOUT_MS = 8_000
+// A cold browser can spend over nine seconds opening both local audio
+// decoders. Keep a finite retry path, but let canplay resolve immediately.
+const DEMO_MEDIA_READY_TIMEOUT_MS = 18_000
 const POSITION_GESTURE_DEAD_ZONE = 0.025
 const GESTURE_CALIBRATION_MS = 420
 const POSITION_CALIBRATION_TOLERANCE = 0.04
@@ -310,7 +317,7 @@ export function appendWaveformSample(
   ].slice(-sampleCount)
 }
 
-async function analyzeAudioFile(file: File, knownBpm?: number): Promise<TrackAnalysis | null> {
+async function analyzeAudioFile(file: File, knownBpm?: number, firstBarSeconds?: number): Promise<TrackAnalysis | null> {
   const Context = window.AudioContext
   if (
     !Context ||
@@ -333,7 +340,7 @@ async function analyzeAudioFile(file: File, knownBpm?: number): Promise<TrackAna
         }
       }
       const { analyzeTrackPcm } = await import('../lib/trackAnalysis')
-      return analyzeTrackPcm(mixed, buffer.sampleRate, { knownBpm })
+      return analyzeTrackPcm(mixed, buffer.sampleRate, { knownBpm, firstBarSeconds })
     }
 
     const worker = new Worker(
@@ -357,7 +364,7 @@ async function analyzeAudioFile(file: File, knownBpm?: number): Promise<TrackAna
         reject(new Error('Track analysis worker failed.'))
       }
       worker.postMessage(
-        { channels, sampleRate: buffer.sampleRate, knownBpm },
+        { channels, sampleRate: buffer.sampleRate, knownBpm, firstBarSeconds },
         channels.map((channel) => channel.buffer),
       )
     })
@@ -388,6 +395,7 @@ function initialDeckState(): DeckState {
     audioLevel: 0,
     waveform: Array.from({ length: DJ_WAVEFORM_SAMPLES }, () => 0),
     overview: [],
+    structure: null,
     beats: [],
     bars: [],
     beatGridConfidence: 0,
@@ -446,9 +454,9 @@ export function useDjMixer(studio = false) {
     a: initialDeckState(),
     b: initialDeckState(),
   })
-  const [effects, setEffects] = useState<Record<DeckId, { selected: DjEffect | null; amount: number; pending: boolean; error: string | null }>>({
-    a: { selected: null, amount: 35, pending: false, error: null },
-    b: { selected: null, amount: 35, pending: false, error: null },
+  const [effects, setEffects] = useState<Record<DeckId, { selected: DjEffect | null; amount: number; rate: number; pending: boolean; error: string | null }>>({
+    a: { selected: null, amount: 35, rate: 50, pending: false, error: null },
+    b: { selected: null, amount: 35, rate: 50, pending: false, error: null },
   })
   const effectsStateRef = useRef(effects)
   const effectsRef = useRef<Partial<Record<DeckId, ReturnType<typeof createDeckEffects>>>>({})
@@ -605,10 +613,11 @@ export function useDjMixer(studio = false) {
         return
       }
 
+      const firstBar = preserveAuthoredGrid ? decksRef.current[id].authoredBarOffsetSeconds ?? undefined : undefined
       patchDeck(id, { analysisStatus: 'Analyzing waveform and estimated beat grid…' })
       const task = trackAnalysisTailRef.current.then(() =>
         bpmRequestRef.current[id] === requestId
-          ? analyzeAudioFile(file, knownBpm ?? undefined)
+          ? analyzeAudioFile(file, knownBpm ?? undefined, firstBar)
           : null,
       )
       trackAnalysisTailRef.current = task.then(
@@ -630,7 +639,8 @@ export function useDjMixer(studio = false) {
         }
         patchDeck(id, {
           ...bpmPatch,
-          overview: analysis?.overview ?? [],
+          overview: analysis?.overview ?? decksRef.current[id].overview,
+          structure: analysis?.structure ?? null,
           beats: preserveAuthoredGrid ? [] : manualGrid?.beats ?? analysis?.beats ?? [],
           bars: preserveAuthoredGrid ? [] : manualGrid?.bars ?? analysis?.bars ?? [],
           beatGridConfidence: preserveAuthoredGrid ? 1 : tapped ? 0 : analysis?.beatGridConfidence ?? 0,
@@ -918,17 +928,33 @@ export function useDjMixer(studio = false) {
     setEffects(next)
   }, [studio])
 
-  const setEffectAmount = useCallback((id: DeckId, amount: number) => {
-    const bounded = Math.round(clamp(amount, 0, 100))
-    patchEffect(id, { amount: bounded })
+  const updateEffect = useCallback((id: DeckId, patch: Partial<typeof effects.a>) => {
     const deck = decksRef.current[id]
-    effectsRef.current[id]?.set(effectsStateRef.current[id].selected, bounded, deck.bpm ? deck.bpm * (1 + deck.tempo / 100) : null)
+    const fx = { ...effectsStateRef.current[id], ...patch }
+    effectsRef.current[id]?.set(fx.selected, fx.amount, deck.bpm ? deck.bpm * (1 + deck.tempo / 100) : null, fx.rate)
+    patchEffect(id, patch)
   }, [patchEffect])
+
+  const setEffectAmount = useCallback((id: DeckId, amount: number) => {
+    updateEffect(id, { amount: Math.round(clamp(amount, 0, 100)) })
+  }, [updateEffect])
+
+  const setEffectRate = useCallback((id: DeckId, value: number) => {
+    const fx = effectsStateRef.current[id]
+    if (!fx.selected || fx.selected === 'reverb' || fx.pending) return
+    const rate = snapRate(fx.selected, value)
+    if (rate === fx.rate) return
+    try {
+      updateEffect(id, { rate, error: null })
+    } catch {
+      patchEffect(id, { error: 'Could not change FX timing. Turn the knob to retry.' })
+    }
+  }, [patchEffect, updateEffect])
 
   const resetEffect = useCallback((id: DeckId) => {
     if (effectsStateRef.current[id].pending) return
     effectsRef.current[id]?.set(null, 35, null)
-    patchEffect(id, { selected: null, amount: 35, error: null })
+    patchEffect(id, { selected: null, amount: 35, rate: 50, error: null })
   }, [patchEffect])
 
   const toggleEffect = useCallback(async (id: DeckId, effect: DjEffect) => {
@@ -941,21 +967,19 @@ export function useDjMixer(studio = false) {
       if (generation !== captureGenerationRef.current) return
       const context = audioContextRef.current!
       const nodes = nodesRef.current[id]!
-      const rack = effectsRef.current[id] ??= createDeckEffects(context, nodes.filter.output, nodes.volume)
+      effectsRef.current[id] ??= createDeckEffects(context, nodes.filter.output, nodes.volume)
       const selected = effectsStateRef.current[id].selected === effect ? null : effect
-      const deck = decksRef.current[id]
-      rack.set(selected, effectsStateRef.current[id].amount, deck.bpm ? deck.bpm * (1 + deck.tempo / 100) : null)
-      patchEffect(id, { selected, pending: false })
+      updateEffect(id, { selected, pending: false, rate: snapRate(effect, effectsStateRef.current[id].rate) })
     } catch {
       if (generation === captureGenerationRef.current) patchEffect(id, { pending: false, error: 'Effect could not start. Click again to retry.' })
     }
-  }, [ensureDeckGraph, patchEffect])
+  }, [ensureDeckGraph, patchEffect, updateEffect])
 
   useEffect(() => {
     for (const id of DECK_IDS) {
       const deck = decksRef.current[id]
       const effect = effectsStateRef.current[id]
-      effectsRef.current[id]?.set(effect.selected, effect.amount, deck.bpm ? deck.bpm * (1 + deck.tempo / 100) : null)
+      effectsRef.current[id]?.set(effect.selected, effect.amount, deck.bpm ? deck.bpm * (1 + deck.tempo / 100) : null, effect.rate)
     }
   }, [decks.a.bpm, decks.a.tempo, decks.b.bpm, decks.b.tempo])
 
@@ -1008,6 +1032,23 @@ export function useDjMixer(studio = false) {
       return false
     }
   }, [ensureDeckGraph])
+
+  // Pulled only while the Terrace is visible. Reuse the existing post-fader
+  // stereo analysers and scratch buffer without scheduling React updates.
+  const readDanceBands = useCallback((id: DeckId) => {
+    const nodes = nodesRef.current[id]
+    const context = audioContextRef.current
+    if (!nodes || !context || !decksRef.current[id].playing) return null
+    let level = 0, bass = 0, air = 0
+    for (const analyser of nodes.analysers) {
+      analyser.getFloatTimeDomainData(nodes.samples)
+      const channel = danceBands(nodes.samples, context.sampleRate)
+      level = Math.max(level, channel.level)
+      bass = Math.max(bass, channel.bass)
+      air = Math.max(air, channel.air)
+    }
+    return { level, bass, air }
+  }, [])
 
   const getPlaybackTime = useCallback((id: DeckId) => (
     deckLoopsRef.current[id]?.position()
@@ -1171,6 +1212,7 @@ export function useDjMixer(studio = false) {
           ...initialDeckState(),
           name: options.title ?? file.name.replace(/\.[^.]+$/, ''),
           loaded: true,
+          authoredDropSeconds: options.authoredDropSeconds,
           authoredBarOffsetSeconds:
             options.sourceKind === 'demo' || options.demoGeneration
               ? options.authoredBarOffsetSeconds ?? null
@@ -1188,15 +1230,8 @@ export function useDjMixer(studio = false) {
         if (knownBpm) {
           if (options.demoGeneration) {
             if (options.overview?.length) {
-              patchDeck(id, {
-                analysisStatus: 'Bundled demo waveform ready · authored tempo grid',
-              })
-              return true
+              patchDeck(id, { analysisStatus: 'Bundled demo waveform ready · authored tempo grid' })
             }
-            patchDeck(id, {
-              analysisStatus: 'Analyzing bundled waveform · authored tempo grid',
-            })
-            queueTrackAnalysis(id, file, requestId, knownBpm, true)
             return true
           }
           queueTrackAnalysis(id, file, requestId, knownBpm)
@@ -2191,6 +2226,7 @@ export function useDjMixer(studio = false) {
       const loaded = await Promise.all([
         loadFile('a', deckA.file, {
           authoredBarOffsetSeconds: deckA.firstBarSeconds,
+          authoredDropSeconds: deckA.authoredDropSeconds,
           authoredBeatsPerBar: deckA.beatsPerBar,
           knownBpm: deckA.bpm,
           title: deckA.title,
@@ -2202,6 +2238,7 @@ export function useDjMixer(studio = false) {
         }),
         loadFile('b', deckB.file, {
           authoredBarOffsetSeconds: deckB.firstBarSeconds,
+          authoredDropSeconds: deckB.authoredDropSeconds,
           authoredBeatsPerBar: deckB.beatsPerBar,
           knownBpm: deckB.bpm,
           title: deckB.title,
@@ -2226,7 +2263,15 @@ export function useDjMixer(studio = false) {
       await Promise.all(
         demoAudio.map((audio) => waitForMediaReady(audio!, generation.signal)),
       )
+      if (generation.signal.aborted) return false
       resetMix()
+      // Prioritize playback on both decks over decoding PCM for the maps.
+      for (const id of DECK_IDS) {
+        const track = id === 'a' ? deckA : deckB
+        if (studio || !track.overview?.length) {
+          queueTrackAnalysis(id, track.file, bpmRequestRef.current[id], track.bpm, true)
+        }
+      }
       setGestureStatus('Demo set loaded · press Start performance')
       return true
     } catch {
@@ -2239,7 +2284,7 @@ export function useDjMixer(studio = false) {
         setDemoLoading(false)
       }
     }
-  }, [loadFile, resetMix, studio])
+  }, [loadFile, queueTrackAnalysis, resetMix, studio])
 
   const tapTempo = useCallback(
     (id: DeckId) => {
@@ -2900,6 +2945,7 @@ export function useDjMixer(studio = false) {
     effects,
     toggleEffect,
     resetEffect,
+    setEffectRate,
     setEffectAmount,
     crossfader,
     activeDeck,
@@ -2931,6 +2977,7 @@ export function useDjMixer(studio = false) {
     setPreviewSolo,
     unlockAudio,
     getPlaybackTime,
+    readDanceBands,
     setAudioElement,
     cancelDemoMix,
     loadFile,

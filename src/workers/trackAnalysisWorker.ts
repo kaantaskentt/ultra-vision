@@ -4,11 +4,12 @@ type TrackAnalysisRequest = {
   channels: Float32Array[]
   sampleRate: number
   knownBpm?: number
+  firstBarSeconds?: number
 }
 
 self.onmessage = (event: MessageEvent<TrackAnalysisRequest>) => {
   try {
-    const { channels, sampleRate, knownBpm } = event.data
+    const { channels, sampleRate, knownBpm, firstBarSeconds } = event.data
     const sampleCount = channels[0]?.length ?? 0
     const mixed = new Float32Array(sampleCount)
     for (const channel of channels) {
@@ -17,7 +18,7 @@ self.onmessage = (event: MessageEvent<TrackAnalysisRequest>) => {
       }
     }
     self.postMessage({
-      analysis: analyzeTrackPcm(mixed, sampleRate, { knownBpm }),
+      analysis: analyzeTrackPcm(mixed, sampleRate, { knownBpm, firstBarSeconds }),
     })
   } catch (error) {
     self.postMessage({

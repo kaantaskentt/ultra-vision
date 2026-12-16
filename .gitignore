@@ -13,7 +13,7 @@ dist-ssr
 coverage
 artifacts/
 /.playwright-cli/
-/output/playwright/
+/output/
 *.local
 
 # Editor directories and files
@@ -28,3 +28,25 @@ artifacts/
 *.sw?
 .vercel
 .env*
+
+# Keep local reviews, private tracks and signing material out of releases
+/design-qa.md
+/private/
+/recordings/
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
+*.mp3
+!public/demo/neon-pulse.mp3
+!public/demo/midnight-circuit.mp3
+*.wav
+*.m4a
+*.webm
+*.mp4
+*.mov
+*.har
+*.trace
+*.map
+*.tsbuildinfo

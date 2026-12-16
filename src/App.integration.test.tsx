@@ -355,7 +355,9 @@ describe('Ultra Vision camera-first DJ flow', () => {
   })
 
   it('plays the isolated Casa desk, edits cues and previews separate local takes', async () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    // jsdom has no animation clock. Exercise instant entry here and the fade in Chromium.
+    vi.stubGlobal('matchMedia', (query: string) =>
+      Object.assign(new EventTarget(), { matches: query.includes('prefers-reduced-motion') }))
     Object.defineProperties(HTMLDialogElement.prototype, {
       showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true } },
       close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; this.dispatchEvent(new Event('close')) } },
@@ -378,7 +380,7 @@ describe('Ultra Vision camera-first DJ flow', () => {
       await act(async () => { await vi.dynamicImportSettled() })
       await press('Enter studio')
       await act(async () => { animationQueue.shift()?.(16); await flushPromises() })
-      await press('Skip entrance')
+      expect(container.querySelector('.court')).toBeNull()
       expect(getUserMedia).not.toHaveBeenCalled()
       for (const audio of container.querySelectorAll('audio')) {
         Object.defineProperty(audio, 'duration', { configurable: true, value: 60 })
