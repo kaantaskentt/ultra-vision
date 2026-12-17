@@ -4,6 +4,14 @@ All notable changes to Ultra Vision will be documented here. The project follows
 
 ## Unreleased
 
+### Casa
+
+- Enter a sunlit studio, move the same mix to the Terrace or try hand and face tracking in Vision Lab.
+- Use Duo’s separate waveforms, A–D hot cues, bass cuts and effects controls. The Terrace crowd follows the audible mix.
+- Move and resize the desktop camera preview. Switch between volume and reverb with a pinch while keeping the other hand on the filter.
+- Preview, share or download a take as audio or video on supported browsers.
+- Raise the minimum Vite version to 8.3.8.
+
 ### Added
 
 - A zero-setup two-track set made from bundled original demo music.

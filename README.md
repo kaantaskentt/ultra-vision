@@ -1,53 +1,75 @@
-[![Casa by Ultra Vision. A sunlit DJ studio you play with your hands.](public/casa/cover.png)](https://casa-by-ultra-vision.vercel.app/)
+[![Casa by Ultra Vision. A DJ studio you play with your hands.](docs/casa/cover.webp)](https://casa-by-ultra-vision.vercel.app/)
 
-# Casa · Ultra Vision
+<p align="center">
+  <strong><a href="https://casa-by-ultra-vision.vercel.app/studio?layout=duo&amp;enter=1">Open the decks ↗</a></strong>
+  &nbsp; · &nbsp; <a href="https://casa-by-ultra-vision.vercel.app/studio?lab=1">Vision Lab</a>
+  &nbsp; · &nbsp; <a href="#run-locally">Run locally</a>
+  &nbsp; · &nbsp; <a href="docs/CASA_PLAYTEST.md">Five-minute playtest</a>
+</p>
 
-[Enter the studio](https://casa-by-ultra-vision.vercel.app/studio?layout=duo&enter=1) &nbsp; / &nbsp; [Visit the Vision Lab](https://casa-by-ultra-vision.vercel.app/studio?lab=1) &nbsp; / &nbsp; [Five-minute playtest](docs/CASA_PLAYTEST.md)
+**Casa** is a two-deck DJ studio that runs in your browser. Mix the two included tracks or load your own. Turn a knob with a finger, drag the crossfader with a mouse or open the camera and sweep a filter with your wrist.
 
-Casa is a two-deck DJ instrument for the browser. Start with the included loops, load music from your device or use your hands to ride a filter. Everything you need to play also works with the camera off.
+<a href="https://casa-by-ultra-vision.vercel.app/studio?layout=duo&amp;enter=1">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="public/casa/terrace.webp">
+    <img alt="Casa on the Terrace. Two decks blend at 120 BPM while the waveforms scroll, the meters rise and the crowd dances." src="docs/casa/terrace.webp" width="100%">
+  </picture>
+</a>
 
-![The two decks on the terrace, with waveform displays, a crossfader and a live FX strip](public/casa/terrace.webp)
+*The Terrace during a live blend. The crowd follows the music you can hear. Fade both decks out and the dancers settle.*
 
 ## Your first transition
 
-1. **Play demo** starts *Neon Pulse* at 120 BPM. Open **Terrace** to bring in the crowd.
-2. Press **Sync** on B to match *Midnight Circuit* to A. Start B, listen for the kicks and check the waveforms. Beat grids and predicted drops are estimates.
-3. Tap **Bass** on B to leave space for A. Bring the crossfader through the middle, swap the bass and finish on B. **Blend** can handle the fade for you.
-4. Tap a pad from **A–D** to store a hot cue. Tap again to jump back. Hold or Shift-click to clear it.
+1. **Play demo** starts *Neon Pulse* on deck A. Switch to **Terrace** to bring in the crowd.
+2. Tap **Sync** on B to match the tempo of *Midnight Circuit* to A. Tap **Blend** for an automatic transition. Grab the crossfader at any point to take over.
+3. For a manual mix, start B with its **Bass** cut. Move the fader to the middle, cut A’s bass, restore B’s and finish the slide to B. Listen for the kicks lining up. Beat grids and drop markers are estimates.
+
+**Found a moment you like?** Tap an empty **A–D** pad to save a hot cue. Tap again to play from it. Hold or Shift-click to clear.
 
 ## Play with your hands
 
-Select a deck and choose **Start camera**. Hold an open palm steady until the indicator turns green. Each control picks up from its current value.
-
-| Gesture | Default control |
+| [Studio](https://casa-by-ultra-vision.vercel.app/studio?layout=duo&enter=1) | [Vision Lab](https://casa-by-ultra-vision.vercel.app/studio?lab=1) |
 | --- | --- |
-| Raise or lower the left palm | Channel volume |
-| Turn the right wrist | Filter |
-| Point, then pinch when Reverb turns green | Switch the left palm to reverb depth. Pinch again to leave. |
-| Relax or lower your hands | Hold the level and release the filter toward neutral |
+| ![The mixer with an open palm tracked in the camera preview](docs/casa/hand.webp) | ![The lab counts five raised fingers beside a robotic hand](docs/casa/lab.webp) |
+| Control the selected deck. Drag the desktop preview by its grip or press Home on the grip to dock it. | Check fingers, faces and frame changes without touching the mix. |
 
-On desktop, drag the grip at the top of your preview. Arrow keys move it in small steps. **Home** or the curved arrow docks it again. In Duo, drag the corner arrows to resize.
+*Both screenshots use a synthetic hand from the browser tests.*
 
-| Hand controls · synthetic test input | Recording options |
+Select a deck, choose **Start camera** and hold an open palm steady until the bar turns green. Controls pick up from their current values.
+
+| Gesture | What you hear |
 | --- | --- |
-| ![Open palm mapped to the live mixer](public/casa/hands.webp) | ![Record Casa video, a tab or audio](public/casa/record.webp) |
+| Raise or lower your left palm | The channel gets louder or quieter. |
+| Turn your right wrist | The filter sweeps through the track. |
+| Point anywhere in the preview, then pinch when **Reverb** turns green | The left palm now controls reverb depth. Raise it for more, lower it for less. Your right wrist still controls the filter. |
+| Relax your hands | The level holds and the filter returns to neutral. |
 
-## Keep a take
+Point and pinch again or tap **Reverb** to return to volume. You can swap hands in **Mix tools**.
 
-**Record** captures the master mix for up to three minutes. Casa video renders the decks and includes your camera only if you check the box. Tab recording captures everything visible in the tab you select. Audio-only and video options depend on browser support.
+## Record a set
 
-Preview, download or share your take. Up to three takes can stay in memory. Download them before closing or reloading the page.
+**Record** captures up to three minutes of the master mix. Choose audio only, a rendered video of the decks or a recording of the selected tab, depending on browser support. Casa video includes the camera only if you opt in. A tab recording includes everything visible in that tab.
+
+Stop to preview, download or share. The tab holds up to three takes in memory. **Download anything you want to keep before reloading or leaving.**
+
+### What stays on your device
+
+Camera frames, music files and recordings are processed in your browser. No account or microphone is required. The app downloads MediaPipe models on demand from Google Storage and verifies their size and SHA-256. Sharing a take is a separate action.
 
 ## Run locally
 
-Use Node.js 22.12+ or 20.19+ in the 20.x line. From the repository root run
+Use Node.js 20.19+ on the 20.x line or 22.12+.
 
 ```sh
+git clone https://github.com/kaantaskentt/ultra-vision.git
+cd ultra-vision
 npm ci
 npm run dev
 ```
 
-Open the printed localhost URL. The camera needs localhost or HTTPS. Use `/studio?layout=duo` for the dual displays, `/studio` for the original console and `/classic` for the earlier workspace.
+Open the localhost link printed by Vite. Camera access requires localhost or HTTPS. Try `/studio?layout=duo` for the dual displays, `/studio` for the original console or `/classic` for the earlier workspace.
+
+### Check a change
 
 ```sh
 npm run check
@@ -56,19 +78,15 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-## What stays local
+The browser suite uses synthetic camera input. Keep personal music and camera captures outside the repository. The [included demo tracks](public/demo/README.md) are original.
 
-Camera frames, loaded music and recordings are processed in your browser. The site downloads app assets and the requested MediaPipe model from Google Storage. Model bytes are checked against the pinned size and SHA-256. Sharing a recording is a separate user action. There is no account or microphone requirement.
+## Inside Ultra Vision
 
-The [two original demo tracks](public/demo/README.md) are included. Keep personal recordings outside the repository and use **Load** to play them.
-
-## Inside the project
-
-| Area | Source |
+| Area | Start here |
 | --- | --- |
-| Room, decks and recording | [Casa Studio](src/studio/) |
-| Audio graph and gesture pickup | [Mixer](src/hooks/useDjMixer.ts) |
-| Camera and model lifecycle | [Vision runtime](src/hooks/useVisionRuntime.ts) |
-| Timing and music structure | [Track analysis](src/lib/trackAnalysis.ts) · [Sections](src/lib/trackStructure.ts) |
+| Rooms, controls and recording | [Casa Studio](src/studio/) |
+| Web Audio and gesture pickup | [Mixer](src/hooks/useDjMixer.ts) |
+| Camera and MediaPipe | [Vision runtime](src/hooks/useVisionRuntime.ts) |
+| Reading a track | [Tempo and beats](src/lib/trackAnalysis.ts) · [Sections and drops](src/lib/trackStructure.ts) |
 
-[Contributing](CONTRIBUTING.md) · [Tests](docs/TESTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Contributing](CONTRIBUTING.md) · [Testing](docs/TESTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
