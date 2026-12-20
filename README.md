@@ -1,15 +1,15 @@
-[![Casa by Ultra Vision. A DJ studio you play with your hands.](docs/casa/cover.webp)](https://casa-by-ultra-vision.vercel.app/)
+[![Casa by Ultra Vision. A DJ studio you play with your hands.](docs/casa/cover.webp)](https://ultra-vision.vercel.app/)
 
 <p align="center">
-  <strong><a href="https://casa-by-ultra-vision.vercel.app/studio?layout=duo&amp;enter=1">Open the decks ↗</a></strong>
-  &nbsp; · &nbsp; <a href="https://casa-by-ultra-vision.vercel.app/studio?lab=1">Vision Lab</a>
+  <strong><a href="https://ultra-vision.vercel.app/studio?layout=duo&amp;enter=1">Open the decks ↗</a></strong>
+  &nbsp; · &nbsp; <a href="https://ultra-vision.vercel.app/studio?lab=1">Vision Lab</a>
   &nbsp; · &nbsp; <a href="#run-locally">Run locally</a>
   &nbsp; · &nbsp; <a href="docs/CASA_PLAYTEST.md">Five-minute playtest</a>
 </p>
 
-**Casa** is a two-deck DJ studio that runs in your browser. Mix the two included tracks or load your own. Turn a knob with a finger, drag the crossfader with a mouse or open the camera and sweep a filter with your wrist.
+**Casa** is a two-deck DJ studio that runs in your browser at [ultra-vision.vercel.app](https://ultra-vision.vercel.app/). Mix the two included tracks or load your own. Turn a knob with a finger, drag the crossfader with a mouse or open the camera and sweep a filter with your wrist.
 
-<a href="https://casa-by-ultra-vision.vercel.app/studio?layout=duo&amp;enter=1">
+<a href="https://ultra-vision.vercel.app/studio?layout=duo&amp;enter=1">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="public/casa/terrace.webp">
     <img alt="Casa on the Terrace. Two decks blend at 120 BPM while the waveforms scroll, the meters rise and the crowd dances." src="docs/casa/terrace.webp" width="100%">
@@ -28,7 +28,7 @@
 
 ## Play with your hands
 
-| [Studio](https://casa-by-ultra-vision.vercel.app/studio?layout=duo&enter=1) | [Vision Lab](https://casa-by-ultra-vision.vercel.app/studio?lab=1) |
+| [Studio](https://ultra-vision.vercel.app/studio?layout=duo&enter=1) | [Vision Lab](https://ultra-vision.vercel.app/studio?lab=1) |
 | --- | --- |
 | ![The mixer with an open palm tracked in the camera preview](docs/casa/hand.webp) | ![The lab counts five raised fingers beside a robotic hand](docs/casa/lab.webp) |
 | Control the selected deck. Drag the desktop preview by its grip or press Home on the grip to dock it. | Check fingers, faces and frame changes without touching the mix. |

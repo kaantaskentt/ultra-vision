@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://casa-by-ultra-vision.vercel.app/sitemap.xml
+Sitemap: https://ultra-vision.vercel.app/sitemap.xml
