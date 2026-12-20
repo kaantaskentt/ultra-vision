@@ -804,18 +804,20 @@ test('public Casa cues both decks immediately and recovers B without stopping A'
   let releaseB!: () => void
   const blocked = new Promise<void>(resolve => { releaseB = resolve })
   let first = true
-  await page.route(site + '/**', async route => {
-    let path = new URL(route.request().url()).pathname
-    if (path.startsWith('/sets/')) {
-      if (path.endsWith('.json')) return route.fulfill({ status: 503 })
-      const b = path.endsWith('be-sharp-say-nowt.mp3')
-      if (b && first) {
-        first = false
-        await blocked
-        return route.fulfill({ status: 503 })
-      }
-      path = b ? '/demo/midnight-circuit.mp3' : '/demo/neon-pulse.mp3'
+  await page.route('https://ultra-vision-set.vercel.app/**', async route => {
+    const b = route.request().url().endsWith('be-sharp-say-nowt.mp3')
+    const headers = { 'Access-Control-Allow-Origin': site }
+    if (b && first) {
+      first = false
+      await blocked
+      return route.fulfill({ status: 503, headers })
     }
+    const file = b ? 'midnight-circuit' : 'neon-pulse'
+    return route.fulfill({ path: 'public/demo/' + file + '.mp3', contentType: 'audio/mpeg', headers })
+  })
+  await page.route(site + '/**', async route => {
+    const path = new URL(route.request().url()).pathname
+    if (path.startsWith('/sets/')) return route.fulfill({ status: 503 })
     const url = new URL(path === '/studio' ? '/' : path, baseURL)
     return route.fulfill({ response: await page.request.get(url.href) })
   })
@@ -826,8 +828,8 @@ test('public Casa cues both decks immediately and recovers B without stopping A'
     'Tell Me Something Good · Ewan McVicar', 'Be Sharp Say Nowt · Patrick Topping',
   ])
   const decks = page.locator('audio')
-  await expect(decks.nth(0)).toHaveAttribute('src', '/sets/tell-me-something-good.mp3')
-  await expect(decks.nth(1)).toHaveAttribute('src', '/sets/be-sharp-say-nowt.mp3')
+  await expect(decks.nth(0)).toHaveAttribute('src', 'https://ultra-vision-set.vercel.app/tell-me-something-good.mp3')
+  await expect(decks.nth(1)).toHaveAttribute('src', 'https://ultra-vision-set.vercel.app/be-sharp-say-nowt.mp3')
   const time = (i: number) => decks.nth(i).evaluate((audio: HTMLAudioElement) => audio.currentTime)
   try {
     await page.getByRole('button', { name: 'Play demo' }).click()

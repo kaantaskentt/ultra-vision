@@ -31,7 +31,9 @@ export function isPublicCasa() {
 }
 
 export function streamUrl(track: HostedTrack) {
-  return '/sets/' + track.name + '.mp3'
+  // WebKit probes bytes 0-1 first. A cached rewrite can replay those two
+  // bytes for every subsequent range. Let the static media host serve ranges.
+  return 'https://ultra-vision-set.vercel.app/' + track.name + '.mp3'
 }
 
 async function read(path: string, sha256: string, fetcher: typeof fetch, signal?: AbortSignal) {
@@ -57,7 +59,7 @@ export async function readHostedMap(track: HostedTrack, fetcher = fetch, signal?
 
 // Full verified bytes are only needed for sample-accurate loops and the file-based player.
 export function readHostedAudio(track: HostedTrack, fetcher = fetch, signal?: AbortSignal) {
-  return read(streamUrl(track), track.audio, fetcher, signal)
+  return read('/sets/' + track.name + '.mp3', track.audio, fetcher, signal)
 }
 
 export async function loadHostedSet(fetcher: typeof fetch, signal?: AbortSignal) {

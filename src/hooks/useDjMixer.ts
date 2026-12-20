@@ -1214,6 +1214,7 @@ export function useDjMixer(studio = false) {
         audio.pause()
         audio.loop = options.loop ?? false
         audio.preload = options.preload ?? 'metadata'
+        audio.crossOrigin = streaming ? 'anonymous' : null
         audio.src = nextUrl
         resetDeckAudioParameters(id)
         audio.load()
