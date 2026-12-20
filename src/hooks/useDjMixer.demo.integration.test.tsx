@@ -180,6 +180,13 @@ describe('DJ mixer bundled demo lifecycle', () => {
     expect(b.play).not.toHaveBeenCalled()
     expect(current.decks.a).toMatchObject({ loaded: true, bpm: 126, duration: 362.9341, authoredBarOffsetSeconds: .002 })
     expect(current.decks.b).toMatchObject({ loaded: true, bpm: 126, duration: 444.0105, authoredBarOffsetSeconds: .24 })
+    Object.defineProperty(a, 'duration', { value: Infinity })
+    act(() => {
+      a.dispatchEvent(new Event('durationchange'))
+      current.seek('a', 18)
+    })
+    expect(a.currentTime).toBe(18)
+    expect(current.decks.a.duration).toBeCloseTo(362.9341)
     expect(fetcher.mock.calls.map(args => args[0])).toEqual([
       '/sets/tell-me-something-good.json', '/sets/be-sharp-say-nowt.json',
     ])

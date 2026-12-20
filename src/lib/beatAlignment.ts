@@ -17,7 +17,13 @@ export function alignedBeatTime(source: BeatClock, target: BeatClock, duration: 
   return position
 }
 
+// WebKit can keep reporting Infinity for a seekable MP3 stream.
+export function mediaDuration(audio: HTMLAudioElement, measured = 0) {
+  return Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : measured
+}
+
 type Grid = {
+  duration?: number
   bpm: number | null
   authoredBarOffsetSeconds: number | null
   beats: readonly { timeSeconds: number }[]
@@ -57,7 +63,7 @@ export function settleBeatStart(source: HTMLAudioElement, target: HTMLAudioEleme
     const residuals: number[] = []
     function check() {
       if (source.paused || target.paused || source.seeking || target.seeking || target.playbackRate !== rate) return stop()
-      const position = alignedBeatTime(clock(source, lead), clock(target, follow), target.duration)
+      const position = alignedBeatTime(clock(source, lead), clock(target, follow), mediaDuration(target, follow.duration))
       if (position === null) return stop()
       residuals.push((position - target.currentTime) / rate)
       if (residuals.length < 3) {
@@ -72,7 +78,7 @@ export function settleBeatStart(source: HTMLAudioElement, target: HTMLAudioEleme
   function sample() {
     if (source.paused || target.paused || target.playbackRate !== rate) return stop()
     if (source.seeking || target.seeking) return verify()
-    const position = alignedBeatTime(clock(source, lead), clock(target, follow), target.duration)
+    const position = alignedBeatTime(clock(source, lead), clock(target, follow), mediaDuration(target, follow.duration))
     if (position === null) return stop()
     readings.push(position - target.currentTime)
     if (readings.length < 3) {

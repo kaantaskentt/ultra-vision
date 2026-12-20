@@ -9,7 +9,7 @@ import {
   signalPeakPercent,
 } from '../lib/djAudio'
 export { bipolarFilterFrequencies, bipolarFilterResonance, channelGainFromPercent } from '../lib/djAudio'
-import { alignedBeatTime, settleBeatStart } from '../lib/beatAlignment'
+import { alignedBeatTime, mediaDuration, settleBeatStart } from '../lib/beatAlignment'
 import type { BeatLoopRange, createDeckLoop } from '../lib/deckLoop'
 import { HOSTED_SET, isPublicCasa, readHostedAudio, readHostedMap, streamUrl, type HostedTrack } from '../lib/hostedSet'
 import { snapRate } from '../lib/fxDial'
@@ -1476,8 +1476,10 @@ export function useDjMixer(studio = false) {
     (id: DeckId, time: number) => {
       cancelAirMixRef.current()
       const audio = audioElementsRef.current[id]
-      if (!audio || !Number.isFinite(audio.duration)) return
-      const position = clamp(time, 0, audio.duration)
+      if (!audio || !decksRef.current[id].loaded) return
+      const duration = mediaDuration(audio, decksRef.current[id].duration)
+      if (!duration) return
+      const position = clamp(time, 0, duration)
       if (deckLoopsRef.current[id]) {
         void leaveDeckLoop(id, position)
         return
@@ -1889,7 +1891,7 @@ export function useDjMixer(studio = false) {
               ? alignedBeatTime(
                 { time: sourceAudio.currentTime, bpm: source.bpm / (source.authoredBeatsPerBar ?? 4), offset: source.authoredBarOffsetSeconds ?? 0 },
                 { time: targetAudio.currentTime, bpm: target.bpm / (target.authoredBeatsPerBar ?? 4), offset: target.authoredBarOffsetSeconds ?? 0 },
-                targetAudio.duration,
+                mediaDuration(targetAudio, target.duration),
               ) : null
             if (entry !== null) targetAudio.currentTime = entry
           }
@@ -2161,7 +2163,7 @@ export function useDjMixer(studio = false) {
     const time = alignedBeatTime(
       { time: sourceAudio.currentTime, bpm: source.bpm, offset: source.authoredBarOffsetSeconds ?? source.beats[0]?.timeSeconds ?? 0 },
       { time: targetAudio.currentTime, bpm: target.bpm, offset: target.authoredBarOffsetSeconds ?? target.beats[0]?.timeSeconds ?? 0 },
-      targetAudio.duration,
+      mediaDuration(targetAudio, target.duration),
     )
     if (time === null) { setBpmSyncMessage('No matching beat inside this track. Move away from its edge and retry.'); return false }
     try {
@@ -2898,7 +2900,7 @@ export function useDjMixer(studio = false) {
       const updateMetadata = () => {
         const source = sourcesRef.current[id]
         const fallback = source && 'audio' in source ? source.duration : 0
-        patchDeck(id, { duration: Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : fallback })
+        patchDeck(id, { duration: mediaDuration(audio, fallback) })
       }
       const updateTime = () => {
         if (!deckLoopsRef.current[id]) patchDeck(id, { currentTime: audio.currentTime })
