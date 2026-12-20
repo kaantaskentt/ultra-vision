@@ -87,7 +87,7 @@
 .casa:is([data-terrace=true],:has(.duo-resize)) .duo-displays { width: 1280px; gap: 496px; height: 229px }
 .casa:is([data-terrace=true],:has(.duo-resize)) .duo-screen header i { display: none }
 .duo-screen {
-  display: grid; grid-template-rows: 44px 24px minmax(0,1fr) 29px 37px;
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 44px 24px minmax(0,1fr) 29px 37px;
   height: 100%; min-height: 0; padding: 1px 9px 7px; border-radius: 16px;
   background: linear-gradient(115deg,#ffffff0b,transparent 42%),linear-gradient(#101112,#040509 47%,#090a0d);
   border: 9px solid #201f20; color: #faf9f7; text-transform: none;

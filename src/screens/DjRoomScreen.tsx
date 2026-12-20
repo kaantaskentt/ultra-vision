@@ -760,7 +760,7 @@ export function DjRoomScreen({
             fit="contain"
             idleContent={step === 'camera' ? (
               <div className="camera-empty uv-demo-welcome">
-                <strong>Mix two original tracks</strong>
+                <strong>Mix two tracks</strong>
                 <p>Start with the demo and add camera controls when you’re ready.</p>
               </div>
             ) : undefined}

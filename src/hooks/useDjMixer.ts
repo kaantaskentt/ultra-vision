@@ -172,7 +172,10 @@ const HAND_AUDIO_RAMP_SECONDS = 0.024
 
 function deckLoopUnavailable(deck: DeckState, synced: boolean) {
   if (!deck.loaded || !deck.duration) return 'Load a track to loop.'
-  if (deck.duration > MAX_LOOP_TRACK_SECONDS) return 'Choose a track up to four minutes to loop.'
+  if (deck.duration > MAX_LOOP_TRACK_SECONDS &&
+    (deck.sourceKind !== 'demo' || deck.duration > 2 * MAX_LOOP_TRACK_SECONDS || typeof OfflineAudioContext === 'undefined')) {
+    return 'Choose a track up to four minutes to loop.'
+  }
   if (synced || deck.tempo !== 0) return 'Use the original tempo to loop.'
   if (!deck.bpm) return 'Set the track BPM to loop.'
   if (deck.sourceKind !== 'demo' && deck.beatGridConfidence < 0.65 && deck.cuePoint === null) {
@@ -1109,7 +1112,12 @@ export function useDjMixer(studio = false) {
       const context = audioContextRef.current!
       const engine = await import('../lib/deckLoop')
       if (request !== loopRequestRef.current[id]) return
-      const decoded = await context.decodeAudioData(await file.arrayBuffer())
+      // Keep long demo loops within the decoded sample budget of four minutes
+      // at 48 kHz. Normal playback still uses the original stereo file.
+      const decoder = deck.duration > MAX_LOOP_TRACK_SECONDS
+        ? new OfflineAudioContext(2, 1, 24_000)
+        : context
+      const decoded = await decoder.decodeAudioData(await file.arrayBuffer())
       if (request !== loopRequestRef.current[id]) return
       const current = decksRef.current[id]
       const offset = current.authoredBarOffsetSeconds
@@ -2209,7 +2217,7 @@ export function useDjMixer(studio = false) {
     const generation = new AbortController()
     demoGenerationRef.current = generation
     setDemoLoading(true)
-    setGestureStatus('Loading the local demo set…')
+    setGestureStatus('Loading the demo set…')
     try {
       await Promise.race([
         new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
@@ -2268,7 +2276,12 @@ export function useDjMixer(studio = false) {
       // Prioritize playback on both decks over decoding PCM for the maps.
       for (const id of DECK_IDS) {
         const track = id === 'a' ? deckA : deckB
-        if (studio || !track.overview?.length) {
+        if (track.structure) {
+          patchDeck(id, {
+            structure: track.structure, beatGridConfidence: 1,
+            analysisStatus: 'Waveform and tempo grid ready',
+          })
+        } else if (studio || !track.overview?.length) {
           queueTrackAnalysis(id, track.file, bpmRequestRef.current[id], track.bpm, true)
         }
       }
@@ -2284,7 +2297,7 @@ export function useDjMixer(studio = false) {
         setDemoLoading(false)
       }
     }
-  }, [loadFile, queueTrackAnalysis, resetMix, studio])
+  }, [loadFile, patchDeck, queueTrackAnalysis, resetMix, studio])
 
   const tapTempo = useCallback(
     (id: DeckId) => {

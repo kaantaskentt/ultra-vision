@@ -7,7 +7,7 @@
   &nbsp; · &nbsp; <a href="docs/CASA_PLAYTEST.md">Five-minute playtest</a>
 </p>
 
-**Casa** is a two-deck DJ studio that runs in your browser at [ultra-vision.vercel.app](https://ultra-vision.vercel.app/). Mix the two included tracks or load your own. Turn a knob with a finger, drag the crossfader with a mouse or open the camera and sweep a filter with your wrist.
+**Casa** is a two-deck DJ studio that runs in your browser at [ultra-vision.vercel.app](https://ultra-vision.vercel.app/). Mix the two default tracks or load your own. Turn a knob with a finger, drag the crossfader with a mouse or open the camera and sweep a filter with your wrist.
 
 <a href="https://ultra-vision.vercel.app/studio?layout=duo&amp;enter=1">
   <picture>
@@ -20,8 +20,8 @@
 
 ## Your first transition
 
-1. **Play demo** starts *Neon Pulse* on deck A. Switch to **Terrace** to bring in the crowd.
-2. Tap **Sync** on B to match the tempo of *Midnight Circuit* to A. Tap **Blend** for an automatic transition. Grab the crossfader at any point to take over.
+1. **Play demo** starts Ewan McVicar’s *Tell Me Something Good* on deck A. Switch to **Terrace** to bring in the crowd.
+2. Deck B holds Patrick Topping’s *Be Sharp Say Nowt*. Both tracks run at 126 BPM. Tap **Sync** on B to align the beats when both decks play. Tap **Blend** for an automatic transition. Grab the crossfader at any point to take over.
 3. For a manual mix, start B with its **Bass** cut. Move the fader to the middle, cut A’s bass, restore B’s and finish the slide to B. Listen for the kicks lining up. Beat grids and drop markers are estimates.
 
 **Found a moment you like?** Tap an empty **A–D** pad to save a hot cue. Tap again to play from it. Hold or Shift-click to clear.
@@ -78,7 +78,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The browser suite uses synthetic camera input. Keep personal music and camera captures outside the repository. The [included demo tracks](public/demo/README.md) are original.
+The browser suite uses synthetic camera input. Keep personal music and camera captures outside the repository. Local builds use the [original demo loops](public/demo/README.md), *Neon Pulse* and *Midnight Circuit*. The public site loads its two full-length tracks and waveform data separately when you enter the decks. Those recordings are outside this repository and its MIT license.
 
 ## Inside Ultra Vision
 

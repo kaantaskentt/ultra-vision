@@ -46,6 +46,23 @@
   ],
   "rewrites": [
     {
+      "source": "/sets/tell-me-something-good.mp3",
+      "destination": "https://ultra-vision-set.vercel.app/tell-me-something-good.mp3"
+    },
+    {
+      "source": "/sets/tell-me-something-good.json",
+      "destination": "https://ultra-vision-set.vercel.app/tell-me-something-good.json"
+    },
+    {
+      "source": "/sets/be-sharp-say-nowt.mp3",
+      "destination": "https://ultra-vision-set.vercel.app/be-sharp-say-nowt.mp3"
+    },
+    {
+      "source": "/sets/be-sharp-say-nowt.json",
+      "destination": "https://ultra-vision-set.vercel.app/be-sharp-say-nowt.json"
+    },
+
+    {
       "source": "/studio",
       "destination": "/index.html"
     },
