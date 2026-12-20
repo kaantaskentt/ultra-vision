@@ -4,7 +4,7 @@ Use the two preloaded tracks. The live set runs at 126 BPM on both decks. Local 
 
 ## Explore Casa
 
-- Choose **Vision Lab**. Check that the camera stays off until requested. With it on, open your hand and bend just one finger. Try **Face** and **Motion**. Return through **Rooms** and check the camera indicator turns off.
+- Choose **Vision Lab**. Check that the camera stays off until requested. With it on, open your hand and bend just one finger. Turn your palm over and back, then point sideways and down as far as comfortable. Check that the robot follows without snapping or clipping fingertips. Try **Face** and **Motion**. Return through **Rooms** and check the camera indicator turns off.
 - Choose **Enter studio**. The camera should move straight to the rising decks in just over a second. Try **Skip entrance** during the rise. On phones the mixer opens into two rows. Try the replay arrow. Reduced motion and **Back to decks** during playback should open the studio immediately.
 - Start a track and choose **Terrace**. Pause, resume and blend to the other deck. The crowd should settle in silence and follow the new beat. On a mapped track, play from four bars before a drop. Watch for the staggered jumps and arm raises when the bass returns. Try again with the deck faded out, then with a four-beat loop. Neither should trigger the big reaction. Return with **Studio**. Check that playback continues.
 - Switch to **Rooms** with music playing. Try **Back to decks** and check that the same song is still playing.

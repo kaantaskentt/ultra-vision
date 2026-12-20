@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, Camera, CameraOff, Hand, ScanFace, Activity } from 'lucide-react'
 import { useVisionRuntime } from '../hooks/useVisionRuntime'
-import { measureHand, type Pose } from './kinematics'
+import { trackLabHand, type LabPose } from './kinematics'
 import backdrop from './atelier.webp'
 import portrait from './atelier-portrait.webp'
 import './lab.css'
@@ -15,7 +15,7 @@ function count(n: number, label: string) {
 
 export default function VisionLab({ exit, transport }: { exit: () => void; transport: ReactNode }) {
   const [mode, setMode] = useState<(typeof studies)[number]>('Hands')
-  const pose = useRef<Pose | null>(null)
+  const pose = useRef<LabPose | null>(null)
   const robot = useRef<HTMLCanvasElement>(null)
   const chart = useRef<HTMLCanvasElement>(null)
   const [fallback, setFallback] = useState(false)
@@ -25,8 +25,9 @@ export default function VisionLab({ exit, transport }: { exit: () => void; trans
     enableFace: true,
     labMode: mode,
     onGestureFrame: noop,
-    onLabHand(points, hand, aspect) {
-      pose.current = measureHand(points, hand, aspect, performance.now())
+    onLabHand(frame, aspect) {
+      const next = trackLabHand(frame, aspect, performance.now(), pose.current)
+      if (next) pose.current = next
     },
   })
   const { analysis, status, message } = vision

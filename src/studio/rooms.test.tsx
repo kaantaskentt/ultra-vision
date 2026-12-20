@@ -65,7 +65,7 @@ it('moves the 3D fingers on a fresh pose, eases back on loss, releases on exit',
   const palm = scene.children.at(-1)!.children.at(-1)!
   const finger = palm.children.at(-1)!
   const start = finger.rotation.x
-  pose.current = { side: -1, turn: 0.2, tilt: 0.1, bend: [0, 0, 0, 0, 1], spread: [0, 0, 0, 0, 0.1], at: 100 }
+  pose.current = { side: -1, turn: 0.2, tilt: 0.1, pitch: 0, bend: [0, 0, 0, 0, 1], spread: [0, 0, 0, 0, 0.1], at: 100 }
   tick(100)
   const bent = finger.rotation.x
   expect(bent).toBeGreaterThan(start)
@@ -168,4 +168,28 @@ it('shows the lab without a GPU and only starts the camera on request', () => {
   press('Rooms')
   expect(exit).toHaveBeenCalledOnce()
   expect(stop).toHaveBeenCalledTimes(2)
+})
+
+it('takes the short path across the wrap point in both directions for roll and twist', () => {
+  const pose = { current: { side: 1, turn: 0, pitch: 0, tilt: 0, bend: Array(5).fill(0), spread: Array(5).fill(0), at: 0 } }
+  const clean = buildRobot(document.createElement('canvas'), pose)
+  const step = () => tick(pose.current.at += 40)
+  step()
+  const scene: Scene = render.mock.calls[0][0]
+  const palm = scene.children.at(-1)!.children.at(-1)!
+  for (const key of ['turn', 'tilt'] as const) {
+    for (const sign of [-1, 1]) {
+      pose.current[key] = sign * (Math.PI - .04)
+      for (let i = 0; i < 16; i++) step()
+      const before = palm.quaternion.clone()
+      pose.current[key] *= -1
+      step()
+      expect(palm.quaternion.angleTo(before)).toBeLessThan(.08)
+      for (let i = 0; i < 16; i++) step()
+      expect(palm.quaternion.angleTo(before)).toBeCloseTo(.08, 3)
+      pose.current[key] = 0
+      for (let i = 0; i < 16; i++) step()
+    }
+  }
+  clean()
 })

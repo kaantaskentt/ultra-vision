@@ -2,6 +2,8 @@ import {
   BoxGeometry,
   CylinderGeometry,
   DirectionalLight,
+  Euler,
+  Quaternion,
   Group,
   HemisphereLight,
   Mesh,
@@ -17,9 +19,9 @@ import type { Pose } from './kinematics'
 
 export function buildRobot(canvas: HTMLCanvasElement, pose: { current: Pose | null }) {
   const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true })
-  renderer.setSize(864, 768, false)
+  renderer.setSize(864, 864, false)
   const scene = new Scene()
-  const camera = new OrthographicCamera(-270, 270, 360, -120, 0.1, 2000)
+  const camera = new OrthographicCamera(-270, 270, 270, -270, 0.1, 2000)
   camera.position.z = 700
   scene.add(new HemisphereLight(0xfff6df, 0xba7957, 1.42))
   function sun(x: number, y: number, z: number, color: number, intensity: number) {
@@ -65,6 +67,12 @@ export function buildRobot(canvas: HTMLCanvasElement, pose: { current: Pose | nu
   cap.rotation.x = Math.PI / 2
   add(palm, new BoxGeometry(13, 2, 2), seam, 0, 76, 24)
   for (const x of [-34, 34]) for (const y of [55, 100]) ball(palm, copper, x, y, 16, 3)
+  // A vented back plate makes the two sides readable as the wrist turns.
+  add(palm, new RoundedBoxGeometry(70, 60, 10, 3, 5), copper, 0, 77, -15)
+  add(palm, new RoundedBoxGeometry(67, 57, 10, 3, 5), ceramic, 0, 77, -16)
+  const vent = new RoundedBoxGeometry(32, 3, 3, 2, 1.5)
+  for (const y of [71, 77, 83]) add(palm, vent, seam, 0, y, -20)
+  for (const x of [-25, 25]) for (const y of [57, 97]) ball(palm, copper, x, y, -20, 2.3)
   const fingers = [
     [44, 57, -0.9, 31, 28, 26, 24],
     [37, 113, -0.165, 46, 34, 30, 22],
@@ -92,17 +100,21 @@ export function buildRobot(canvas: HTMLCanvasElement, pose: { current: Pose | nu
   })
   let frame = 0,
     last = 0
+  const angles = new Euler(0, 0, 0, 'ZXY')
+  const targetRotation = new Quaternion()
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   function draw(now: number) {
     frame = requestAnimationFrame(draw)
     if (now - last < 30) return
+    const elapsed = Math.min(now - last, 80)
     last = now
     const sample = pose.current
     const tracking = sample && now - sample.at < 410 ? sample : null
     const idle = reduced.matches ? 0 : Math.sin(now * 0.0018)
-    const rise = tracking?.turn ?? 0.13 + idle * 0.052
-    palm.rotation.z += (rise - palm.rotation.z) * 0.28
-    palm.rotation.y += ((tracking?.tilt ?? -0.21) - palm.rotation.y) * 0.3
+    angles.set(tracking?.pitch ?? 0, tracking?.tilt ?? -0.21, tracking?.turn ?? 0.13 + idle * 0.052)
+    // Follow the short arc through ±π, including when returning to rest.
+    targetRotation.setFromEuler(angles)
+    palm.quaternion.slerp(targetRotation, 1 - Math.exp(-elapsed / (tracking ? 64 : 115)))
     palm.scale.x = tracking?.side ?? palm.scale.x
     fingers.forEach(({ joints, rest }, i) => {
       const curl = tracking?.bend[i] ?? 0.06 + idle * 0.038

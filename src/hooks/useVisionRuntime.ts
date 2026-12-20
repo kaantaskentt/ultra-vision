@@ -34,7 +34,7 @@ export type CameraStatus = 'idle' | 'loading' | 'running' | 'error'
 
 type VisionRuntimeOptions = {
   labMode?: 'Hands' | 'Face' | 'Motion'
-  onLabHand?: (points: HandLandmarkerResult['landmarks'][number], hand: HandSummary, aspect: number) => void
+  onLabHand?: (frame: HandLandmarkerResult, aspect: number) => void
   enableFace: boolean
   targetColor: TargetColor
   onGestureFrame: (frame: GestureFrame) => void
@@ -707,8 +707,8 @@ export function useVisionRuntime({
         handSummaries,
         primaryHandRef.current?.hand ?? null,
       )
+      if (mode) lab.current.onLabHand?.(handResult, sourceWidth / sourceHeight)
       if (primaryHand) {
-        if (mode) lab.current.onLabHand?.(handResult.landmarks[handSummaries.indexOf(primaryHand)], primaryHand, sourceWidth / sourceHeight)
         primaryHandRef.current = { hand: primaryHand, lastSeenAt: now }
       } else if (
         primaryHandRef.current &&

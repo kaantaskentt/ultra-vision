@@ -31,7 +31,7 @@
 | [Studio](https://ultra-vision.vercel.app/studio?layout=duo&enter=1) | [Vision Lab](https://ultra-vision.vercel.app/studio?lab=1) |
 | --- | --- |
 | ![The mixer with an open palm tracked in the camera preview](docs/casa/hand.webp) | ![The lab counts five raised fingers beside a robotic hand](docs/casa/lab.webp) |
-| Control the selected deck. Drag the desktop preview by its grip or press Home on the grip to dock it. | Check fingers, faces and frame changes without touching the mix. |
+| Control the selected deck. Drag the desktop preview by its grip or press Home on the grip to dock it. | Turn your wrist to rotate the 3D hand. Check finger counts, faces and frame changes. |
 
 *Both screenshots use a synthetic hand from the browser tests.*
 
