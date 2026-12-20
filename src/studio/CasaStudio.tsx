@@ -201,6 +201,10 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
     if (!await mixer.loadDemoMix()) setDemoFailed(true)
   }
   const error = mixer.decks.a.error || mixer.decks.b.error || mixer.effects.a.error || mixer.effects.b.error
+  const failedDeck = (['a', 'b'] as const).find(id => {
+    const deck = mixer.decks[id]
+    return deck.sourceKind === 'demo' && !deck.loaded && deck.error
+  })
   const selected = mixer.decks[mixer.activeDeck].loaded ? mixer.activeDeck : a.loaded ? 'a' : 'b'
   const active = mixer.decks[selected]
   const readiness = mixReadiness(a, b, mixer.crossfader)
@@ -237,7 +241,7 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
       setPausedPair(null)
       void mixer.toggleBoth()
     } else if (selected === 'a' && !mixer.performanceAudioReady && a.sourceKind === 'demo'
-      && b.sourceKind === 'demo' && !a.currentTime && !b.currentTime && mixer.crossfader === 0 && !looping) {
+      && b.loaded && b.sourceKind === 'demo' && !a.currentTime && !b.currentTime && mixer.crossfader === 0 && !looping) {
       void mixer.startPerformance()
     } else playDeck(selected)
   }
@@ -404,6 +408,10 @@ export default function CasaStudio({ mixer, vision, replay }: { mixer: Mixer; vi
         </div>}
       {mixing && !blocked && problem && problem !== dismissed &&
         <div className="cs-notice" role="alert">{problem}
+          {mixer.retryHostedDeck && failedDeck && problem === mixer.decks[failedDeck].error &&
+            <button className="cs-realign" onClick={() => void mixer.retryHostedDeck?.(failedDeck)}>
+              Retry {failedDeck.toUpperCase()}
+            </button>}
           <button aria-label="Dismiss message" onClick={() => {
             if (replay.error) replay.discard()
             else if (blend === 'error') mixer.cancelAirMix()

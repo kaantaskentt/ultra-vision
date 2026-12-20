@@ -20,6 +20,8 @@
 
 ## Your first transition
 
+The public studio cues both tracks automatically. Each deck streams independently while its waveform loads. Music starts when you press Play.
+
 1. **Play demo** starts Ewan McVicar’s *Tell Me Something Good* on deck A. Switch to **Terrace** to bring in the crowd.
 2. Deck B holds Patrick Topping’s *Be Sharp Say Nowt*. Both tracks run at 126 BPM. Tap **Sync** on B to align the beats when both decks play. Tap **Blend** for an automatic transition. Grab the crossfader at any point to take over.
 3. For a manual mix, start B with its **Bass** cut. Move the fader to the middle, cut A’s bass, restore B’s and finish the slide to B. Listen for the kicks lining up. Beat grids and drop markers are estimates.

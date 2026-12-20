@@ -15,8 +15,8 @@ vi.mock('../lib/bundledDemo', () => ({
 
 type Mixer = ReturnType<typeof useDjMixer>
 
-function Harness({ onUpdate }: { onUpdate: (mixer: Mixer) => void }) {
-  const mixer = useDjMixer()
+function Harness({ onUpdate, studio = false }: { onUpdate: (mixer: Mixer) => void; studio?: boolean }) {
+  const mixer = useDjMixer(studio)
   useLayoutEffect(() => {
     onUpdate(mixer)
   })
@@ -160,6 +160,45 @@ describe('DJ mixer bundled demo lifecycle', () => {
     expect(current.gestureStatus).toBe(
       'Demo set loaded · press Start performance',
     )
+  })
+
+  it('cues public streams before either map or canplay and keeps manual replacements', async () => {
+    vi.stubGlobal('location', { origin: 'https://ultra-vision.vercel.app' })
+    let finish!: (response: Response) => void
+    const map = new Promise<Response>(resolve => { finish = resolve })
+    const fetcher = vi.fn<typeof fetch>(() => map)
+    vi.stubGlobal('fetch', fetcher)
+    const a = createAudioElement(0), b = createAudioElement(0)
+    current.setAudioElement('a', a)
+    current.setAudioElement('b', b)
+    await act(async () => root.render(<Harness studio onUpdate={mixer => (current = mixer)} />))
+    await act(async () => { expect(await current.loadDemoMix()).toBe(true) })
+    expect(current.demoLoading).toBe(false)
+    expect(a.src).toBe('/sets/tell-me-something-good.mp3')
+    expect(b.src).toBe('/sets/be-sharp-say-nowt.mp3')
+    expect(a.play).not.toHaveBeenCalled()
+    expect(b.play).not.toHaveBeenCalled()
+    expect(current.decks.a).toMatchObject({ loaded: true, bpm: 126, duration: 362.9341, authoredBarOffsetSeconds: .002 })
+    expect(current.decks.b).toMatchObject({ loaded: true, bpm: 126, duration: 444.0105, authoredBarOffsetSeconds: .24 })
+    expect(fetcher.mock.calls.map(args => args[0])).toEqual([
+      '/sets/tell-me-something-good.json', '/sets/be-sharp-say-nowt.json',
+    ])
+    await act(async () => {
+      await current.loadFile('a', new File(['own'], 'own.wav', { type: 'audio/wav' }), {
+        knownBpm: 120, overview: [.3],
+      })
+    })
+    const replacement = current.decks.a
+    await act(async () => { finish(new Response(null, { status: 503 })) })
+    expect(current.decks.a).toBe(replacement)
+    expect(current.decks.a).toMatchObject({ name: 'own', overview: [.3], bpm: 120 })
+    expect(current.decks.b).toMatchObject({ loaded: true, analysisStatus: 'Waveform unavailable · tempo grid ready' })
+    act(() => { b.dispatchEvent(new Event('error')) })
+    expect(current.decks.b.loaded).toBe(false)
+    await act(async () => { expect(await current.retryHostedDeck?.('b')).toBe(true) })
+    expect(current.decks.b).toMatchObject({ loaded: true, error: null })
+    expect(a.src).toBe('blob:own.wav')
+    expect(a.load).toHaveBeenCalledTimes(2)
   })
 
   it('waits for both bundled tracks to become playable before enabling performance', async () => {

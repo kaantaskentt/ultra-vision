@@ -1,3 +1,4 @@
+import { isPublicCasa, loadHostedSet } from './hostedSet'
 import type { Structure } from './trackStructure'
 import {
   MIDNIGHT_CIRCUIT_OVERVIEW,
@@ -103,11 +104,7 @@ export async function loadBundledDemoTracks(
 ): Promise<[BundledDemoTrack, BundledDemoTrack]> {
   throwIfAborted(options.signal)
   const fetcher = options.fetcher ?? fetch
-  if (globalThis.location?.origin === 'https://ultra-vision.vercel.app') {
-    const { loadHostedSet } = await import('./hostedSet')
-    throwIfAborted(options.signal)
-    return loadHostedSet(fetcher, options.signal)
-  }
+  if (isPublicCasa()) return loadHostedSet(fetcher, options.signal)
   if (import.meta.env.DEV && options.studio) {
     const readDeck = async (id: string): Promise<BundledDemoTrack | null> => {
       const response = await fetcher('/__casa_local/' + id, {

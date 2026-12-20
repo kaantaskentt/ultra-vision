@@ -11,6 +11,7 @@ import {
 export { bipolarFilterFrequencies, bipolarFilterResonance, channelGainFromPercent } from '../lib/djAudio'
 import { alignedBeatTime, settleBeatStart } from '../lib/beatAlignment'
 import type { BeatLoopRange, createDeckLoop } from '../lib/deckLoop'
+import { HOSTED_SET, isPublicCasa, readHostedAudio, readHostedMap, streamUrl, type HostedTrack } from '../lib/hostedSet'
 import { snapRate } from '../lib/fxDial'
 import type { DjEffect, createDeckEffects } from '../lib/djEffects'
 import type { AirMixMode, AirMixSourceKind } from '../lib/airMixTransition'
@@ -492,7 +493,7 @@ export function useDjMixer(studio = false) {
   const bpmSyncRef = useRef<BpmSyncSnapshot | null>(null)
   const audioElementsRef = useRef<Record<DeckId, HTMLAudioElement | null>>({ a: null, b: null })
   const objectUrlsRef = useRef<Record<DeckId, string | null>>({ a: null, b: null })
-  const deckFilesRef = useRef<Partial<Record<DeckId, File>>>({})
+  const sourcesRef = useRef<Partial<Record<DeckId, File | HostedTrack>>>({})
   const deckLoopsRef = useRef<Partial<Record<DeckId, ReturnType<typeof createDeckLoop>>>>({})
   const loopRequestRef = useRef({ a: 0, b: 0 })
   const audioContextRef = useRef<AudioContext | null>(null)
@@ -1098,8 +1099,8 @@ export function useDjMixer(studio = false) {
     if (active) return leaveDeckLoop(id, active.position())
     const unavailable = deckLoopUnavailable(deck, Boolean(bpmSyncRef.current))
     const audio = audioElementsRef.current[id]
-    const file = deckFilesRef.current[id]
-    if (unavailable || !audio || !file || file.size > MAX_TRACK_ANALYSIS_BYTES) {
+    const source = sourcesRef.current[id]
+    if (unavailable || !audio || !source || ('size' in source && source.size > MAX_TRACK_ANALYSIS_BYTES)) {
       patchDeck(id, { loopMessage: unavailable ?? 'Choose a track under 32 MiB to loop.' })
       return
     }
@@ -1117,7 +1118,9 @@ export function useDjMixer(studio = false) {
       const decoder = deck.duration > MAX_LOOP_TRACK_SECONDS
         ? new OfflineAudioContext(2, 1, 24_000)
         : context
-      const decoded = await decoder.decodeAudioData(await file.arrayBuffer())
+      const bytes = 'audio' in source ? await readHostedAudio(source) : await source.arrayBuffer()
+      if (request !== loopRequestRef.current[id]) return
+      const decoded = await decoder.decodeAudioData(bytes)
       if (request !== loopRequestRef.current[id]) return
       const current = decksRef.current[id]
       const offset = current.authoredBarOffsetSeconds
@@ -1163,11 +1166,11 @@ export function useDjMixer(studio = false) {
     nodes.filter.set(DJ_NEUTRAL_VALUES.filter, 0.035)
   }, [])
 
-  const loadFile = useCallback(
-    async (id: DeckId, file?: File, options: LoadFileOptions = {}) => {
-      if (!file) return false
+  const loadSource = useCallback(
+    async (id: DeckId, source: File | HostedTrack, options: LoadFileOptions) => {
       try {
-        validateAudioFile(file)
+        const streaming = 'audio' in source
+        if (!streaming) validateAudioFile(source)
         const audio = audioElementsRef.current[id]
         if (!audio) throw new Error(`${deckLabel(id)} is not ready.`)
         cancelAirMixRef.current()
@@ -1205,20 +1208,21 @@ export function useDjMixer(studio = false) {
           setBpmSyncMessage('New track loaded · BPM Sync reset')
         }
         if (objectUrlsRef.current[id]) URL.revokeObjectURL(objectUrlsRef.current[id] ?? '')
-        const nextUrl = URL.createObjectURL(file)
-        objectUrlsRef.current[id] = nextUrl
-        deckFilesRef.current[id] = file
+        const nextUrl = streaming ? streamUrl(source) : URL.createObjectURL(source)
+        objectUrlsRef.current[id] = streaming ? null : nextUrl
+        sourcesRef.current[id] = source
         audio.pause()
-        audio.src = nextUrl
         audio.loop = options.loop ?? false
         audio.preload = options.preload ?? 'metadata'
+        audio.src = nextUrl
         resetDeckAudioParameters(id)
         audio.load()
         tapTimesRef.current[id] = []
         const knownBpm = options.knownBpm ? normalizeBpm(options.knownBpm) : null
         patchDeck(id, {
           ...initialDeckState(),
-          name: options.title ?? file.name.replace(/\.[^.]+$/, ''),
+          duration: streaming ? source.duration : 0,
+          name: options.title ?? source.name.replace(/\.[^.]+$/, ''),
           loaded: true,
           authoredDropSeconds: options.authoredDropSeconds,
           authoredBarOffsetSeconds:
@@ -1235,6 +1239,21 @@ export function useDjMixer(studio = false) {
           bpmStatus: knownBpm ? `${knownBpm} BPM demo` : 'Waiting for BPM analysis…',
           analysisStatus: 'Waiting for waveform analysis…',
         })
+        if (streaming) {
+          // Native media can start with a byte range. Never gate either deck on
+          // a full download, the other deck, or a pending waveform request.
+          void readHostedMap(source).then(
+            map => {
+              if (bpmRequestRef.current[id] !== requestId) return
+              patchDeck(id, { ...map, beatGridConfidence: 1, analysisStatus: 'Waveform and tempo grid ready' })
+            },
+            () => {
+              if (bpmRequestRef.current[id] !== requestId) return
+              patchDeck(id, { analysisStatus: 'Waveform unavailable · tempo grid ready' })
+            },
+          )
+          return true
+        }
         if (knownBpm) {
           if (options.demoGeneration) {
             if (options.overview?.length) {
@@ -1242,11 +1261,11 @@ export function useDjMixer(studio = false) {
             }
             return true
           }
-          queueTrackAnalysis(id, file, requestId, knownBpm)
+          queueTrackAnalysis(id, source, requestId, knownBpm)
           return true
         }
-        if (file.size > MAX_TRACK_ANALYSIS_BYTES) patchDeck(id, { bpmStatus: 'Tap BPM to set tempo' })
-        queueTrackAnalysis(id, file, requestId)
+        if (source.size > MAX_TRACK_ANALYSIS_BYTES) patchDeck(id, { bpmStatus: 'Tap BPM to set tempo' })
+        queueTrackAnalysis(id, source, requestId)
         return true
       } catch (error) {
         patchDeck(id, {
@@ -1264,6 +1283,20 @@ export function useDjMixer(studio = false) {
       resetDeckAudioParameters,
     ],
   )
+
+  const loadFile = useCallback(
+    async (id: DeckId, file?: File, options: LoadFileOptions = {}) =>
+      file ? loadSource(id, file, options) : false,
+    [loadSource],
+  )
+
+  const loadHostedDeck = useCallback((id: DeckId) => {
+    const track = HOSTED_SET[id === 'a' ? 0 : 1]
+    return loadSource(id, track, {
+      title: track.title, knownBpm: track.bpm, authoredBarOffsetSeconds: track.firstBarSeconds,
+      authoredBeatsPerBar: 4, loop: true, preload: 'auto', sourceKind: 'demo',
+    })
+  }, [loadSource])
 
   const togglePlayback = useCallback(
     async (id: DeckId) => {
@@ -1348,7 +1381,13 @@ export function useDjMixer(studio = false) {
     }
 
     const leadId: DeckId = readyIds.includes('a') ? 'a' : readyIds[0]
-    const primedIds = readyIds.filter((id) => !deckLoopsRef.current[id]
+    // A slow background stream must not hold the lead deck or pause it on
+    // failure. Blend can prime it later from its own trusted click.
+    const deferPrime = !preserveMix && readyIds.some(id => {
+      const source = sourcesRef.current[id]
+      return id !== leadId && source && 'audio' in source && (audioElementsRef.current[id]?.readyState ?? 0) < 3
+    })
+    const primedIds = deferPrime ? [] : readyIds.filter((id) => !deckLoopsRef.current[id]
       && (preserveMix ? audioElementsRef.current[id]?.paused : id !== leadId))
     const leadAudio = audioElementsRef.current[leadId]
     if (!leadAudio) {
@@ -1388,9 +1427,11 @@ export function useDjMixer(studio = false) {
         activeDeckRef.current = leadId
         setActiveDeck(leadId)
       }
-      for (const id of readyIds) patchDeck(id, { error: null })
-      setPerformanceAudioReady(true)
-      performanceAudioReadyRef.current = true
+      for (const id of readyIds) {
+        if (!deferPrime || id === leadId) patchDeck(id, { error: null })
+      }
+      setPerformanceAudioReady(!deferPrime)
+      performanceAudioReadyRef.current = !deferPrime
       setGestureStatus(
         preserveMix ? 'Transitions enabled · your mix is unchanged' : primedIds.length
           ? `${deckLabel(leadId)} playing · ${deckLabel(primedIds[0])} ready for air control`
@@ -2214,6 +2255,10 @@ export function useDjMixer(studio = false) {
 
   const loadDemoMix = useCallback(async () => {
     if (demoGenerationRef.current) return false
+    if (studio && isPublicCasa()) {
+      const attached = await Promise.all(DECK_IDS.map(loadHostedDeck))
+      return attached.every(Boolean)
+    }
     const generation = new AbortController()
     demoGenerationRef.current = generation
     setDemoLoading(true)
@@ -2297,7 +2342,7 @@ export function useDjMixer(studio = false) {
         setDemoLoading(false)
       }
     }
-  }, [loadFile, patchDeck, queueTrackAnalysis, resetMix, studio])
+  }, [loadFile, loadHostedDeck, patchDeck, queueTrackAnalysis, resetMix, studio])
 
   const tapTempo = useCallback(
     (id: DeckId) => {
@@ -2850,8 +2895,11 @@ export function useDjMixer(studio = false) {
     for (const id of DECK_IDS) {
       const audio = audioElementsRef.current[id]
       if (!audio) continue
-      const updateMetadata = () =>
-        patchDeck(id, { duration: Number.isFinite(audio.duration) ? audio.duration : 0 })
+      const updateMetadata = () => {
+        const source = sourcesRef.current[id]
+        const fallback = source && 'audio' in source ? source.duration : 0
+        patchDeck(id, { duration: Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : fallback })
+      }
       const updateTime = () => {
         if (!deckLoopsRef.current[id]) patchDeck(id, { currentTime: audio.currentTime })
       }
@@ -2871,7 +2919,9 @@ export function useDjMixer(studio = false) {
           playing: false,
           bpm: null,
           bpmStatus: 'Replace this track to continue',
-          error: 'This browser could not decode the selected audio file.',
+          error: studio && isPublicCasa() && decksRef.current[id].sourceKind === 'demo'
+            ? deckLabel(id) + ' could not load. Retry or choose another track.'
+            : 'This browser could not decode the selected audio file.',
         })
       }
       audio.addEventListener('loadedmetadata', updateMetadata)
@@ -2892,7 +2942,7 @@ export function useDjMixer(studio = false) {
       })
     }
     return () => cleanups.forEach((cleanup) => cleanup())
-  }, [clearDeckLoop, patchDeck])
+  }, [clearDeckLoop, patchDeck, studio])
 
   useEffect(() => {
     const objectUrls = objectUrlsRef.current
@@ -2995,6 +3045,7 @@ export function useDjMixer(studio = false) {
     cancelDemoMix,
     loadFile,
     loadDemoMix,
+    retryHostedDeck: studio && isPublicCasa() ? loadHostedDeck : null,
     togglePlayback,
     toggleBoth,
     startPerformance,

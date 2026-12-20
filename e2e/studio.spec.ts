@@ -797,3 +797,48 @@ test('Duo camera resizes above the crowd without restarting tracking or covering
   await expect(page.locator('dialog video')).toBeVisible()
   expect(errors).toEqual([])
 })
+
+test('public Casa cues both decks immediately and recovers B without stopping A', async ({ page, baseURL }) => {
+  // Exercise the public origin branch entirely against the local build and audio fixtures.
+  const site = 'https://ultra-vision.vercel.app'
+  let releaseB!: () => void
+  const blocked = new Promise<void>(resolve => { releaseB = resolve })
+  let first = true
+  await page.route(site + '/**', async route => {
+    let path = new URL(route.request().url()).pathname
+    if (path.startsWith('/sets/')) {
+      if (path.endsWith('.json')) return route.fulfill({ status: 503 })
+      const b = path.endsWith('be-sharp-say-nowt.mp3')
+      if (b && first) {
+        first = false
+        await blocked
+        return route.fulfill({ status: 503 })
+      }
+      path = b ? '/demo/midnight-circuit.mp3' : '/demo/neon-pulse.mp3'
+    }
+    const url = new URL(path === '/studio' ? '/' : path, baseURL)
+    return route.fulfill({ response: await page.request.get(url.href) })
+  })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto(site + '/studio?layout=duo&enter=1', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('.casa')).toHaveAttribute('data-phase', 'mixing')
+  expect(await page.locator('.duo-screen header span').allTextContents()).toEqual([
+    'Tell Me Something Good · Ewan McVicar', 'Be Sharp Say Nowt · Patrick Topping',
+  ])
+  const decks = page.locator('audio')
+  await expect(decks.nth(0)).toHaveAttribute('src', '/sets/tell-me-something-good.mp3')
+  await expect(decks.nth(1)).toHaveAttribute('src', '/sets/be-sharp-say-nowt.mp3')
+  const time = (i: number) => decks.nth(i).evaluate((audio: HTMLAudioElement) => audio.currentTime)
+  try {
+    await page.getByRole('button', { name: 'Play demo' }).click()
+    await expect.poll(() => time(0)).toBeGreaterThan(.2)
+  } finally {
+    releaseB()
+  }
+  await page.getByRole('button', { name: 'Retry B' }).click()
+  await expect(page.getByRole('button', { name: 'Pause Deck A' })).toBeVisible()
+  const before = await time(0)
+  await page.getByRole('button', { name: 'Play Deck B' }).click()
+  await expect.poll(() => time(1)).toBeGreaterThan(.2)
+  await expect.poll(() => time(0)).toBeGreaterThan(before)
+})
